@@ -1,8 +1,8 @@
-import { t } from './i18n.js';
+import { t, getCurrentLang } from './i18n.js';
 
-// Public election-status board for the Apply & Vote panel: how many candidates have
-// thrown their hat in for each holder bracket, the seats each bracket elects, and
-// whether the candidacy window is open. Same picture voters see — no sign-in needed.
+// Public election-status board for the Apply & Vote panel: the election's schedule,
+// how many candidates have thrown their hat in for each holder bracket, the seats each
+// bracket elects, and which phase is live. Same picture voters see — no sign-in needed.
 // Mirrors the Apply card's premium patterns (glass, brand-accent glow, count-ups,
 // staggered reveal), and every animation set is disabled under reduced-motion.
 
@@ -127,17 +127,122 @@ function footNote(d) {
     : '';
   // Once anyone's in the race, just state the seats — the "pre-window" / "be the
   // first" lines only make sense while the field is empty.
-  if (d.totalCandidates > 0) return seats + snap;
+  if (d.totalCandidates > 0 || d.votingOpen || d.resultsOpen) return seats + snap;
   if (!d.applicationsOpen) return `${t('apply.race.foot.closed')} ${seats}`;
   return `${t('apply.race.empty')} ${seats}`;
 }
 
-// The phase pill reflects the furthest-along phase: results > voting > candidacy.
+// The phase pill reflects the furthest-along phase: results > voting > candidacy. In the
+// gap between the candidacy window closing and voting opening, it says voting is next.
 function phasePill(d) {
   if (d.resultsOpen) return { cls: 'is-open', label: t('apply.race.results') };
   if (d.votingOpen)  return { cls: 'is-open', label: t('apply.race.voting') };
   if (d.applicationsOpen) return { cls: 'is-open', label: t('apply.race.open') };
+  const appsClosed = Date.parse(d.schedule?.applicationsCloses || '');
+  if (appsClosed && Date.now() >= appsClosed) return { cls: 'is-closed', label: t('apply.race.between') };
   return { cls: 'is-closed', label: t('apply.race.closed') };
+}
+
+// --- Schedule timeline ---
+// Four steps: the candidacy window, the vote, results, and the day the new term starts.
+// Windows show in the reader's own time zone, with times, because a close at 04:59 UTC
+// falls on a different calendar day east and west of it. The term start is a calendar
+// date, so it's shown as one (in UTC) wherever the reader is.
+function fmtMoment(ms) {
+  return new Intl.DateTimeFormat(getCurrentLang(), {
+    month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
+  }).format(ms);
+}
+// A window as its two ends, each kept on one line, so a narrow column breaks between
+// them and never inside a time.
+function fmtWindow(opens, closes) {
+  return [fmtMoment(opens), fmtMoment(closes)];
+}
+function fmtCalendarDay(ms) {
+  return new Intl.DateTimeFormat(getCurrentLang(), {
+    month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC',
+  }).format(ms);
+}
+
+function timelineSteps(d) {
+  const s = d.schedule || {};
+  const ms = k => { const v = Date.parse(s[k] || ''); return Number.isFinite(v) ? v : null; };
+  const now = Date.now();
+  const appsOpen = ms('applicationsOpens'), appsClose = ms('applicationsCloses');
+  const voteOpen = ms('votingOpens'), voteClose = ms('votingCloses');
+  const results = ms('resultsAt'), term = ms('termStarts');
+  const steps = [];
+  if (appsOpen && appsClose) steps.push({
+    key: 'apply.tl.apps', when: fmtWindow(appsOpen, appsClose),
+    now: !!d.applicationsOpen, done: !d.applicationsOpen && now >= appsClose,
+  });
+  if (voteOpen && voteClose) steps.push({
+    key: 'apply.tl.vote', when: fmtWindow(voteOpen, voteClose),
+    now: !!d.votingOpen, done: !d.votingOpen && now >= voteClose,
+  });
+  if (results) steps.push({
+    key: 'apply.tl.results', when: fmtMoment(results),
+    now: false, done: !!d.resultsOpen,
+  });
+  if (term) steps.push({
+    key: 'apply.tl.term', when: fmtCalendarDay(term),
+    now: false, done: now >= term,
+  });
+  // The first step that's neither live nor behind us is the one coming up next.
+  const next = steps.find(st => !st.now && !st.done);
+  if (next && !steps.some(st => st.now)) next.next = true;
+  return steps;
+}
+
+function timelineView(d) {
+  const steps = timelineSteps(d);
+  if (steps.length < 2) return '';
+  const items = steps.map((st, i) => {
+    const cls = st.now ? 'is-now' : st.done ? 'is-done' : st.next ? 'is-next' : '';
+    const chip = st.now ? t('apply.tl.now') : st.done ? t('apply.tl.done') : st.next ? t('apply.tl.next') : '';
+    const label = t(st.key).replace('{n}', d.election || '');
+    const when = Array.isArray(st.when)
+      ? `<span class="race-tl-end">${esc(st.when[0])}</span> <span class="race-tl-end">– ${esc(st.when[1])}</span>`
+      : `<span class="race-tl-end">${esc(st.when)}</span>`;
+    return `
+      <li class="race-tl-step ${cls}" style="--i:${i}"${st.now ? ' aria-current="step"' : ''}>
+        <span class="race-tl-rail" aria-hidden="true"><i class="race-tl-dot"></i><i class="race-tl-line"></i></span>
+        <span class="race-tl-body">
+          <span class="race-tl-k">${esc(label)}</span>
+          <span class="race-tl-v">${when}</span>
+          ${chip ? `<span class="race-tl-chip">${esc(chip)}</span>` : ''}
+        </span>
+      </li>`;
+  }).join('');
+  return `
+    <ol class="race-tl" aria-label="${esc(t('apply.tl.label'))}">${items}</ol>
+    <p class="race-tl-tz">${esc(t('apply.tl.tz'))}</p>`;
+}
+
+// Earlier elections' final results, folded away under the live race. Frozen server-side
+// as they were published, so the June tallies and receipts stay public for good.
+function pastView(d) {
+  return (d.past || []).filter(p => p.results?.length).map(p => {
+    const held = Date.parse(p.held || '');
+    const when = Number.isFinite(held)
+      ? new Intl.DateTimeFormat(getCurrentLang(), { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(held)
+      : '';
+    const cards = p.results.map((res, i) => `
+      <div class="race-card is-past" data-tier="${esc(res.bracket)}" style="--i:${i}">
+        <div class="race-card-glow" aria-hidden="true"></div>
+        <div class="race-card-top">
+          <span class="apply-tier" data-tier="${esc(res.bracket)}">${esc(t(TIER_KEY[res.bracket] || ''))}</span>
+          <span class="race-range">${esc(t(RANGE_KEY[res.bracket] || ''))}</span>
+        </div>
+        <div class="race-seatbar"><span class="race-seat-chip">${esc(seatsLabel(res.seats))}</span></div>
+        ${resultBlock(res)}
+      </div>`).join('');
+    return `
+      <details class="race-past">
+        <summary>${esc(t('apply.race.past').replace('{date}', when))}</summary>
+        <div class="race-grid">${cards}</div>
+      </details>`;
+  }).join('');
 }
 
 function boardView(d) {
@@ -155,8 +260,10 @@ function boardView(d) {
           <i class="race-status-dot" aria-hidden="true"></i>${esc(pill.label)}
         </span>
       </div>
+      ${timelineView(d)}
       <div class="race-grid">${cards}</div>
       <p class="race-foot">${esc(footNote(d))}</p>
+      ${pastView(d)}
     </div>`;
 }
 

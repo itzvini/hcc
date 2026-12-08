@@ -40,7 +40,7 @@ const { POLLS, pollStatus, publicRefs } = require('./lib/polls');
 const derive = require('./lib/derive-positions');
 
 // Treat common truthy spellings (1/true/yes/on, case- and whitespace-insensitive) as
-// "on", so a minor env value doesn't silently leave a flag off. Used for APPLICATIONS_OPEN.
+// "on", so a minor env value doesn't silently leave a flag off. Used for the election phase flags.
 const envFlag = v => /^(1|true|yes|on)$/i.test(String(v ?? '').trim());
 
 // Held so the warm-ups that read their own tables can wait for them to exist. On a database
@@ -48,7 +48,7 @@ const envFlag = v => /^(1|true|yes|on)$/i.test(String(v ?? '').trim());
 // on a fresh one it is the difference between the first market rebuild finding its history
 // and finding nothing.
 const dbReady = db.init()
-  .then(() => db.recordEvent({ event: 'system.startup', detail: { applicationsOpen: envFlag(process.env.APPLICATIONS_OPEN), usingPostgres: db.usingPostgres } }))
+  .then(() => db.recordEvent({ event: 'system.startup', detail: { election: ELECTION_ID, applicationsOpen: isApplicationsOpen(), usingPostgres: db.usingPostgres } }))
   .catch(err => console.error('DB init failed:', err.message));
 
 // Optional local dev-login helper for testing eligibility screens without a real
@@ -8160,7 +8160,7 @@ async function handleAuthApi(request, response, url) {
         canRun: eligibility.canRun,
       });
       // Self-heal a candidate's stored avatar on every login (best-effort, no await).
-      db.updateApplicationAvatar(profile.id, safeIconUrl(sessionProfile.highriseIcon));
+      db.updateApplicationAvatar(profile.id, safeIconUrl(sessionProfile.highriseIcon), ELECTION_ID);
 
       // Self-heal an opted-in holder profile too: the Highrise name, icon and linked
       // wallet can all change between visits, and the public page must track them. A
@@ -8244,7 +8244,7 @@ async function handleAuthApi(request, response, url) {
       // Election phase (non-sensitive — same flags the public board exposes) so the
       // eligibility card can hide "Run for a seat" once candidacy closes and steer
       // eligible holders to the ballot once voting opens.
-      phase: { applicationsOpen: APPLICATIONS_OPEN, votingOpen: VOTING_OPEN, resultsOpen: RESULTS_OPEN },
+      phase: { applicationsOpen: isApplicationsOpen(), votingOpen: isVotingOpen(), resultsOpen: isResultsOpen() },
       // Recompute against current holdings so the panel reflects buys/sells without re-login.
       eligibility: await refreshEligibility(session, sid),
       holderProfile: holderProfile
@@ -8502,21 +8502,100 @@ async function handleProfileApi(request, response, url) {
 }
 
 // --- Candidate application API ---
-// Candidacy window. Closed by default — no draft, submit, or AI-draft is accepted
-// until APPLICATIONS_OPEN=1 is set (the eligibility check stays live regardless).
-const APPLICATIONS_OPEN = envFlag(process.env.APPLICATIONS_OPEN);
 
-// Voting-phase flag — distinct from APPLICATIONS_OPEN. While voting hasn't started, the
+// --- Which election, and when each phase runs ---
+// The Council is elected every term on the same tables, so every application and ballot
+// carries an election number (lib/db.js). Election 1 was June 2026; election 2 is the
+// December 2026 vote for term two. ELECTION_ID picks the live one.
+const ELECTION_ID = Math.max(1, parseInt(process.env.ELECTION_ID, 10) || 2);
+
+// The per-election env vars below (APPLICATIONS_OPEN, VOTING_OPEN, RESULTS_OPEN,
+// VOTER_SNAPSHOT, VOTE_ROUND, REOPENED_BRACKETS, REOPEN_DEADLINE, RUNOFF_*) were all set
+// by hand for election 1, and Railway may still hold them. They count only when
+// ELECTION_ENV_FOR names the live election, so June's leftovers can never open, close or
+// re-run anything in December. To steer the live election by hand, set ELECTION_ENV_FOR
+// to its number alongside the flag.
+const ELECTION_ENV_FOR = Math.max(1, parseInt(process.env.ELECTION_ENV_FOR, 10) || 1);
+const electionEnv = name => (ELECTION_ENV_FOR === ELECTION_ID ? process.env[name] : undefined);
+
+// The schedule. Each election's dates are written here as published to holders, so the
+// phases open and close on their own; ELECTION_* env vars move one date without a deploy.
+// Windows are half-open: a phase is live from its opening instant up to, not including,
+// its close. Results publish the moment voting closes, and the frozen electorate (the
+// voter snapshot) is taken the moment applications open.
+const ELECTION_SCHEDULES = {
+  2: {
+    applicationsOpens: '2026-12-10T17:00:00Z',
+    applicationsCloses: '2026-12-16T04:59:59Z', // published as "to Dec 16, 04:59 UTC"
+    votingOpens: '2026-12-16T17:00:00Z',
+    votingCloses: '2026-12-20T04:59:59Z',       // published as "to Dec 20, 04:59 UTC"
+    termStarts: '2027-01-04T00:00:00Z',
+  },
+};
+const ELECTION_SCHEDULE = (() => {
+  const base = ELECTION_SCHEDULES[ELECTION_ID] || {};
+  const at = (env, fallback) => {
+    const ms = Date.parse(process.env[env] || fallback || '');
+    return Number.isFinite(ms) ? ms : null;
+  };
+  const s = {
+    applicationsOpens: at('ELECTION_APPLICATIONS_OPENS', base.applicationsOpens),
+    applicationsCloses: at('ELECTION_APPLICATIONS_CLOSES', base.applicationsCloses),
+    votingOpens: at('ELECTION_VOTING_OPENS', base.votingOpens),
+    votingCloses: at('ELECTION_VOTING_CLOSES', base.votingCloses),
+    termStarts: at('ELECTION_TERM_STARTS', base.termStarts),
+  };
+  s.resultsAt = at('ELECTION_RESULTS_AT', null) ?? s.votingCloses;
+  s.snapshotAt = at('ELECTION_SNAPSHOT_AT', null) ?? s.applicationsOpens;
+  return s;
+})();
+const inWindow = (opens, closes, now) => opens != null && now >= opens && (closes == null || now < closes);
+
+// A hand-set flag (only when ELECTION_ENV_FOR allows it) wins over the schedule, both
+// ways: APPLICATIONS_OPEN=0 shuts a window early, =1 opens one off-schedule. Unset or
+// empty → the schedule decides.
+function phaseOverride(name) {
+  const v = electionEnv(name);
+  return v == null || String(v).trim() === '' ? null : envFlag(v);
+}
+
+// Candidacy window. No submission or AI draft is accepted outside it (drafts are, so
+// candidates can prepare); the eligibility check stays live regardless.
+function isApplicationsOpen(now = Date.now()) {
+  return phaseOverride('APPLICATIONS_OPEN')
+    ?? inWindow(ELECTION_SCHEDULE.applicationsOpens, ELECTION_SCHEDULE.applicationsCloses, now);
+}
+
+// Voting phase — distinct from the candidacy window. While voting hasn't started, the
 // matcher is an ANONYMISED preview: candidate names are NEVER sent to the client (only
 // bracket, pitch and match %), so the application phase shows how voting will look and a
-// preview of the field without revealing who's who. Names are revealed once VOTING_OPEN=1.
-const VOTING_OPEN = envFlag(process.env.VOTING_OPEN);
+// preview of the field without revealing who's who. Names are revealed once voting opens.
+function isVotingOpen(now = Date.now()) {
+  return phaseOverride('VOTING_OPEN')
+    ?? inWindow(ELECTION_SCHEDULE.votingOpens, ELECTION_SCHEDULE.votingCloses, now);
+}
 
-// Results phase — set RESULTS_OPEN=1 once voting has closed to publish per-race
-// tallies and outcomes on /api/election. Aggregates only — individual ballots are
-// never exposed, and there is no live tally while VOTING_OPEN (publishing a running
-// count would invite pile-ons in a confirmation race).
-const RESULTS_OPEN = envFlag(process.env.RESULTS_OPEN);
+// Results phase — from the moment voting closes, per-race tallies and outcomes go out on
+// /api/election. Aggregates only — individual ballots are never exposed, and there is no
+// live tally while voting is open (a running count would invite pile-ons in a
+// confirmation race).
+function isResultsOpen(now = Date.now()) {
+  return phaseOverride('RESULTS_OPEN') ?? inWindow(ELECTION_SCHEDULE.resultsAt, null, now);
+}
+
+// The schedule as the public board shows it (ISO strings, null for any unset date).
+function publicSchedule() {
+  const iso = ms => (ms == null ? null : new Date(ms).toISOString());
+  const s = ELECTION_SCHEDULE;
+  return {
+    applicationsOpens: iso(s.applicationsOpens),
+    applicationsCloses: iso(s.applicationsCloses),
+    votingOpens: iso(s.votingOpens),
+    votingCloses: iso(s.votingCloses),
+    resultsAt: iso(s.resultsAt),
+    termStarts: iso(s.termStarts),
+  };
+}
 
 // --- Unopposed races: the confirmation-vote rule ---
 // A race with no more candidates than seats is NOT auto-won. Its ballot becomes a
@@ -8530,10 +8609,10 @@ const RESULTS_OPEN = envFlag(process.env.RESULTS_OPEN);
 // candidate is to field someone who beats them. A hostile voting bloc can force a
 // real contest but can never vote a bracket's representation into a vacancy, which
 // closes the gatekeeping/sabotage exploit. Ties favour seating for the same reason.
-const VOTE_ROUND = Math.max(1, parseInt(process.env.VOTE_ROUND, 10) || 1);
-const REOPENED_BRACKETS = String(process.env.REOPENED_BRACKETS || '')
+const VOTE_ROUND = Math.max(1, parseInt(electionEnv('VOTE_ROUND'), 10) || 1);
+const REOPENED_BRACKETS = String(electionEnv('REOPENED_BRACKETS') || '')
   .split(',').map(s => s.trim()).filter(id => BRACKETS.some(b => b.id === id));
-const REOPEN_DEADLINE_MS = Date.parse(process.env.REOPEN_DEADLINE || '') || 0;
+const REOPEN_DEADLINE_MS = Date.parse(electionEnv('REOPEN_DEADLINE') || '') || 0;
 
 // Confirmation-ballot choice tokens as stored on ballot rows (never candidate ids).
 const SEAT_TOKEN = '__seat__';
@@ -8553,19 +8632,19 @@ const REOPEN_TOKEN = '__reopen__';
 //   RUNOFF_CANDIDATES  comma-separated Discord ids of the candidates ON the runoff ballot
 //   RUNOFF_SEATED      comma-separated Discord ids of round-1 winners who KEEP their seat
 //                      (carried into the final result; not on the runoff ballot)
-//   RUNOFF_DEADLINE    ISO timestamp shown as the close time (the hard stop is flipping
-//                      VOTING_OPEN — this is for display)
+//   RUNOFF_DEADLINE    ISO timestamp shown as the close time (the hard stop is the
+//                      voting window closing — this is for display)
 const RUNOFF = (() => {
-  const bracket = String(process.env.RUNOFF_BRACKET || '').trim();
+  const bracket = String(electionEnv('RUNOFF_BRACKET') || '').trim();
   if (!bracket || !BRACKETS.some(b => b.id === bracket)) return null;
   const ids = s => String(s || '').split(',').map(x => x.trim()).filter(Boolean);
   return {
     bracket,
-    round: Math.max(2, parseInt(process.env.RUNOFF_ROUND, 10) || 2),
-    seats: Math.max(1, parseInt(process.env.RUNOFF_SEATS, 10) || 1),
-    candidates: new Set(ids(process.env.RUNOFF_CANDIDATES)),
-    seated: ids(process.env.RUNOFF_SEATED),
-    deadlineMs: Date.parse(process.env.RUNOFF_DEADLINE || '') || 0,
+    round: Math.max(2, parseInt(electionEnv('RUNOFF_ROUND'), 10) || 2),
+    seats: Math.max(1, parseInt(electionEnv('RUNOFF_SEATS'), 10) || 1),
+    candidates: new Set(ids(electionEnv('RUNOFF_CANDIDATES'))),
+    seated: ids(electionEnv('RUNOFF_SEATED')),
+    deadlineMs: Date.parse(electionEnv('RUNOFF_DEADLINE') || '') || 0,
   };
 })();
 const runoffActive = bracket => !!RUNOFF && RUNOFF.bracket === bracket;
@@ -8594,16 +8673,16 @@ function reopenActiveFor(bracket) {
 
 // The candidacy window for a bracket: the global window, or that bracket's reopen.
 function applicationWindowOpenFor(bracket) {
-  return APPLICATIONS_OPEN || (!!bracket && reopenActiveFor(bracket));
+  return isApplicationsOpen() || (!!bracket && reopenActiveFor(bracket));
 }
 
 // How long a SUBMITTED application stays editable: through the candidacy window and
-// the quiet period after it, locking only once voting begins (VOTING_OPEN — or
-// RESULTS_OPEN, so the lock holds through the phases after). A bracket's
-// post-rejection reopen counts as its window, so its candidates can edit for the
-// re-run even though the wider election has moved on.
+// the quiet period after it, locking only once voting begins (or results are out, so
+// the lock holds through the phases after). A bracket's post-rejection reopen counts
+// as its window, so its candidates can edit for the re-run even though the wider
+// election has moved on.
 function applicationEditableFor(bracket) {
-  return (!VOTING_OPEN && !RESULTS_OPEN) || applicationWindowOpenFor(bracket);
+  return (!isVotingOpen() && !isResultsOpen()) || applicationWindowOpenFor(bracket);
 }
 
 // The round a bracket's race is decided in: reopened brackets re-vote in round 2
@@ -8622,15 +8701,17 @@ function raceMode(candidateCount, seats) {
 
 // --- The frozen electorate (continuous-holding rule, enforceable form) ---
 // True continuous holding can't be proven from a single chain read, so it's enforced
-// as TWO checkpoints: when VOTER_SNAPSHOT=<label> is set, voting requires the voter's
-// wallet to be (1) in that snapshot — the holder set frozen when the election was
-// announced — AND (2) holding at vote time (the live eligibility check). Assets bought
-// after the announcement can't vote in this election. The snapshot is captured ONCE,
-// at startup, from the bulk holder data, unioned with the authoritative per-wallet
-// reads in `applicants` (covers holders the bulk snapshot's indexer missed); re-runs
-// are no-ops because the existing snapshot is found and reused. FAIL-CLOSED: while
-// the flag is set but the snapshot isn't captured yet, ballots are rejected.
-const VOTER_SNAPSHOT = String(process.env.VOTER_SNAPSHOT || '').trim();
+// as TWO checkpoints: voting requires the voter's wallet to be (1) in the election's
+// snapshot — the holder set frozen when applications open — AND (2) holding at vote
+// time (the live eligibility check). Assets bought after the snapshot can't vote in
+// this election. The snapshot is captured ONCE, at ELECTION_SCHEDULE.snapshotAt (or at
+// startup, once that moment has passed), from the bulk holder data, unioned with the
+// authoritative per-wallet reads in `applicants` (covers holders the bulk snapshot's
+// indexer missed); later runs are no-ops because the existing snapshot is found and
+// reused. Each election has its own label (`election2`, …); election 1 kept the label
+// set by hand in VOTER_SNAPSHOT. FAIL-CLOSED: until the snapshot is captured, ballots
+// are rejected.
+const VOTER_SNAPSHOT = String(electionEnv('VOTER_SNAPSHOT') || `election${ELECTION_ID}`).trim();
 let voterSnapshotInfo = null; // { wallets, capturedAt } once captured/loaded
 
 async function ensureVoterSnapshot() {
@@ -8681,7 +8762,16 @@ async function ensureVoterSnapshot() {
   }
   console.error(`[snapshot] '${VOTER_SNAPSHOT}' could NOT be captured — ballots stay blocked (fail-closed).`);
 }
-ensureVoterSnapshot();
+
+// Take the snapshot at its scheduled moment. A timer can't wait more than ~24.8 days, so
+// a far-off capture is reached in hops of at most six hours, each one re-reading the
+// clock. With no scheduled moment the snapshot is taken at startup, as in election 1.
+function scheduleVoterSnapshot() {
+  const wait = ELECTION_SCHEDULE.snapshotAt == null ? 0 : ELECTION_SCHEDULE.snapshotAt - Date.now();
+  if (wait <= 0) { ensureVoterSnapshot(); return; }
+  setTimeout(scheduleVoterSnapshot, Math.min(wait, 6 * 60 * 60 * 1000)).unref();
+}
+scheduleVoterSnapshot();
 
 // --- Election status (public) ---
 // A cached snapshot of the race: submitted candidates per holding bracket, the seats
@@ -8689,6 +8779,19 @@ ensureVoterSnapshot();
 // same picture voters see, so no auth or wallet is needed. The count is cheap (one
 // grouped query) but short-cached so repeated polling can't hammer the DB; a fresh
 // submission clears the cache (see handleApplicationApi) so the board updates at once.
+// Past elections' published results, frozen as they were shown (lib/election-archive.json).
+// Their tallies can't be recomputed here: each one ran on hand-set env (a runoff, for one)
+// that no longer applies. The live election is never in this list.
+const PAST_ELECTIONS = (() => {
+  try {
+    return (require('./lib/election-archive.json').elections || [])
+      .filter(e => e.election !== ELECTION_ID && Array.isArray(e.results));
+  } catch (err) {
+    console.error('[election] archive unreadable:', err.message);
+    return [];
+  }
+})();
+
 const APPOINTED_SEATS = 3;                       // appointed for continuity (see Roadmap → First Election)
 const RACE_ORDER = ['single', 'mid', 'whale'];   // smallest-holder bracket first, mirroring the eligibility card
 const electionCache = { data: null, at: 0 };
@@ -8698,7 +8801,7 @@ async function getElectionStatus() {
   if (electionCache.data && Date.now() - electionCache.at < ELECTION_CACHE_TTL_MS) {
     return electionCache.data;
   }
-  const counts = await db.getCandidateCounts();
+  const counts = await db.getCandidateCounts(ELECTION_ID);
   const seatsFor = id => BRACKETS.find(b => b.id === id)?.seats ?? 0;
   const races = RACE_ORDER.map(id => {
     // During a runoff the bracket's public card shows the narrowed contest (the two
@@ -8724,10 +8827,14 @@ async function getElectionStatus() {
       reopenDeadline: reopenActiveFor(id) ? new Date(REOPEN_DEADLINE_MS).toISOString() : null,
     };
   });
+  const resultsOpen = isResultsOpen();
   const data = {
-    applicationsOpen: APPLICATIONS_OPEN,
-    votingOpen: VOTING_OPEN,
-    resultsOpen: RESULTS_OPEN,
+    election: ELECTION_ID,
+    applicationsOpen: isApplicationsOpen(),
+    votingOpen: isVotingOpen(),
+    resultsOpen,
+    // When each phase opens and closes, for the board's timeline and the closed banner.
+    schedule: publicSchedule(),
     // Electorate transparency: the size + capture date of the frozen voter snapshot
     // (count only — never the wallet list).
     voterSnapshot: VOTER_SNAPSHOT && voterSnapshotInfo
@@ -8739,21 +8846,23 @@ async function getElectionStatus() {
     // card to the single vacated seat — so the footnote's seat count stays correct.
     electedSeats: RACE_ORDER.reduce((n, id) => n + seatsFor(id), 0),
     appointedSeats: APPOINTED_SEATS,
+    // Earlier elections' results, so the June tallies stay public after this one starts.
+    past: PAST_ELECTIONS.map(e => ({ election: e.election, held: e.held, results: e.results })),
     lastUpdated: new Date().toISOString(),
   };
-  if (RESULTS_OPEN) data.results = await computeElectionResults();
+  if (resultsOpen) data.results = await computeElectionResults();
   electionCache.data = data;
   electionCache.at = Date.now();
   return data;
 }
 
-// Final per-race results — published on /api/election only once RESULTS_OPEN. Reads
-// ONLY aggregate tallies (no voter identities) and resolves each race per the rules
-// above. Candidate names are public by this point (voting has opened), so seated
+// Final per-race results — published on /api/election only once results are open.
+// Reads ONLY aggregate tallies (no voter identities) and resolves each race per the
+// rules above. Candidate names are public by this point (voting has opened), so seated
 // names + per-candidate counts are included.
 async function computeElectionResults() {
   const [candidates, tallies, allReceipts] = await Promise.all([
-    db.getCandidates(), db.getBallotTallies(), db.getBallotReceipts(),
+    db.getCandidates(ELECTION_ID), db.getBallotTallies(ELECTION_ID), db.getBallotReceipts(ELECTION_ID),
   ]);
   return RACE_ORDER.map(id => {
     const seats = BRACKETS.find(b => b.id === id)?.seats ?? 0;
@@ -8926,7 +9035,7 @@ async function refreshCandidateAvatars() {
   avatarRefreshRunning = true;
   let updated = 0;
   try {
-    const candidates = await db.getCandidates();
+    const candidates = await db.getCandidates(ELECTION_ID);
     for (const c of candidates) {
       try {
         // The Highrise user_id is embedded in the stored icon URL (…/user/{id}/…), so a
@@ -8941,7 +9050,7 @@ async function refreshCandidateAvatars() {
         const profile = await auth.fetchHighriseProfile(userId);
         const icon = safeIconUrl(profile?.iconUrl);
         if (icon && icon !== c.avatar) {
-          await db.updateApplicationAvatar(c.discord_id, icon);
+          await db.updateApplicationAvatar(c.discord_id, icon, ELECTION_ID);
           updated++;
         }
         await new Promise(r => setTimeout(r, 150)); // gentle on the Highrise API
@@ -9007,7 +9116,7 @@ function publicCandidateProfile(c) {
     pitch: c.pitch || '',
     positions: c.positions || {},
   };
-  if (VOTING_OPEN) {
+  if (isVotingOpen()) {
     profile.name = c.display_name || '';
     profile.avatar = safeIconUrl(c.avatar);
     profile.answers = c.answers || {};
@@ -9042,14 +9151,14 @@ async function handleVoteApi(request, response) {
     if (cid) {
       const wait = rateLimited(`profile:${session.discord_id}`, 240, 60 * 60 * 1000);
       if (wait) { sendJson(response, 429, { error: 'Too many requests. Try again shortly.' }, { 'Retry-After': String(wait) }); return; }
-      const cand = (await db.getCandidates()).find(c => candidateId(c.discord_id) === cid);
+      const cand = (await db.getCandidates(ELECTION_ID)).find(c => candidateId(c.discord_id) === cid);
       if (!cand) { sendJson(response, 404, { error: 'Candidate not found.' }); return; }
       sendJson(response, 200, { candidate: publicCandidateProfile(cand) });
       return;
     }
 
-    const candidates = await db.getCandidates();
-    sendJson(response, 200, { propositions: PROPOSITIONS, candidateCount: candidates.length, votingOpen: VOTING_OPEN });
+    const candidates = await db.getCandidates(ELECTION_ID);
+    sendJson(response, 200, { propositions: PROPOSITIONS, candidateCount: candidates.length, votingOpen: isVotingOpen() });
     return;
   }
 
@@ -9062,7 +9171,8 @@ async function handleVoteApi(request, response) {
     catch (err) { sendJson(response, err.statusCode || 400, { error: err.message }); return; }
 
     const voterPos = cleanVoterPositions(body.positions);
-    const candidates = await db.getCandidates();
+    const candidates = await db.getCandidates(ELECTION_ID);
+    const votingOpen = isVotingOpen();
     const results = Object.keys(voterPos).length
       ? candidates
           .map(c => {
@@ -9071,7 +9181,7 @@ async function handleVoteApi(request, response) {
             const row = { id: candidateId(c.discord_id), bracket: c.bracket || null, pitch: c.pitch || '', pct: m ? m.pct : null, n: m ? m.n : 0 };
             // Candidate names (and avatars — equally identifying) are withheld until
             // the voting phase opens — never sent during the anonymous preview.
-            if (VOTING_OPEN) {
+            if (votingOpen) {
               row.name = c.display_name || '';
               row.avatar = safeIconUrl(c.avatar);
             }
@@ -9079,7 +9189,7 @@ async function handleVoteApi(request, response) {
           })
           .sort((a, b) => (b.pct ?? -1) - (a.pct ?? -1))
       : [];
-    sendJson(response, 200, { results, candidateCount: candidates.length, votingOpen: VOTING_OPEN });
+    sendJson(response, 200, { results, candidateCount: candidates.length, votingOpen });
     return;
   }
 
@@ -9095,7 +9205,7 @@ async function handleVoteApi(request, response) {
 //          published rule) — storage is insert-only and re-votes get a 409.
 // PRIVACY: the ballot row (voter ↔ choice) exists only to enforce one vote per race;
 // it never leaves the server. The audit event records THAT a ballot was cast, never
-// the choice. Tallies are published only as aggregates once RESULTS_OPEN.
+// the choice. Tallies are published only as aggregates once results are open.
 async function handleBallotApi(request, response) {
   const cookies = auth.parseCookies(request);
   const session = await db.getSession(cookies[auth.SESSION_COOKIE]);
@@ -9106,16 +9216,18 @@ async function handleBallotApi(request, response) {
   if (!elig.canVotePendingHoldTime) { sendJson(response, 403, { error: 'Only eligible holders can vote.' }); return; }
 
   // Checkpoint two of the continuous-holding rule: the wallet must be in the frozen
-  // electorate. Fail-closed while the snapshot flag is set but capture hasn't landed.
+  // electorate. Fail-closed while the snapshot hasn't been captured.
   const snapshotActive = !!VOTER_SNAPSHOT;
   const snapshotReady = !snapshotActive || !!(voterSnapshotInfo && voterSnapshotInfo.wallets);
   const inSnapshot = !snapshotActive
     || (snapshotReady && await db.isInVoterSnapshot(VOTER_SNAPSHOT, elig.ethWallet));
+  const votingOpen = isVotingOpen();
+  const resultsOpen = isResultsOpen();
 
   if (request.method === 'GET') {
     const [candidates, own] = await Promise.all([
-      db.getCandidates(),
-      db.getBallotsFor(session.discord_id),
+      db.getCandidates(ELECTION_ID),
+      db.getBallotsFor(session.discord_id, ELECTION_ID),
     ]);
     // Map a stored choice to its client-safe form: confirmation tokens become
     // 'seat'/'reopen'; a candidate Discord id becomes the opaque hash.
@@ -9142,7 +9254,7 @@ async function handleBallotApi(request, response) {
           id: candidateId(c.discord_id),
           pitch: c.pitch || '',
           // Names + avatars are public from the moment voting opens, results included.
-          ...(VOTING_OPEN || RESULTS_OPEN ? { name: c.display_name || '', avatar: safeIconUrl(c.avatar) } : {}),
+          ...(votingOpen || resultsOpen ? { name: c.display_name || '', avatar: safeIconUrl(c.avatar) } : {}),
         })),
         picks,
         // How many more picks this voter may still cast in this race.
@@ -9150,8 +9262,8 @@ async function handleBallotApi(request, response) {
       };
     });
     sendJson(response, 200, {
-      votingOpen: VOTING_OPEN,
-      resultsOpen: RESULTS_OPEN,
+      votingOpen,
+      resultsOpen,
       round: VOTE_ROUND,
       snapshot: snapshotActive
         ? { active: true, ready: snapshotReady, in: inSnapshot, capturedAt: voterSnapshotInfo?.capturedAt || null }
@@ -9162,7 +9274,7 @@ async function handleBallotApi(request, response) {
   }
 
   if (request.method === 'POST') {
-    if (!VOTING_OPEN) { sendJson(response, 403, { error: 'Voting is not open.' }); return; }
+    if (!votingOpen) { sendJson(response, 403, { error: 'Voting is not open.' }); return; }
     if (snapshotActive && !snapshotReady) {
       sendJson(response, 503, { error: 'The voter snapshot isn\'t ready yet — try again in a moment.' });
       return;
@@ -9187,7 +9299,7 @@ async function handleBallotApi(request, response) {
     }
 
     // During a runoff only the two runoff candidates are accepted, and only one pick.
-    const cands = ballotCandidates(bracket, (await db.getCandidates()).filter(c => c.bracket === bracket));
+    const cands = ballotCandidates(bracket, (await db.getCandidates(ELECTION_ID)).filter(c => c.bracket === bracket));
     const seats = ballotSeats(bracket);
     const mode = raceMode(cands.length, seats);
     if (!mode) { sendJson(response, 400, { error: 'This race has no candidates.' }); return; }
@@ -9207,6 +9319,7 @@ async function handleBallotApi(request, response) {
     // A voter may cast up to `seats` distinct picks in this race (the Member race
     // elects 2; single-seat and confirmation races cap at 1).
     const { row: saved, reason, count } = await db.castBallot({
+      election: ELECTION_ID,
       discordId: session.discord_id,
       bracket,
       round: roundFor(bracket),
@@ -9227,7 +9340,7 @@ async function handleBallotApi(request, response) {
     }
 
     // Audit THAT a pick was cast (turnout traceability) — never the choice.
-    db.recordEvent({ event: 'ballot.cast', discordId: session.discord_id, detail: { bracket, round: saved.round, mode, pick: count, seats } });
+    db.recordEvent({ event: 'ballot.cast', discordId: session.discord_id, detail: { election: ELECTION_ID, bracket, round: saved.round, mode, pick: count, seats } });
     sendJson(response, 200, { ok: true, bracket, receipt: saved.receipt, castAt: saved.cast_at || null, picksRemaining: Math.max(0, seats - count) });
     return;
   }
@@ -10125,7 +10238,7 @@ async function handleApplicationApi(request, response) {
     if (!applicationWindowOpenFor(elig.bracket)) {
       // Outside the window, only a submitted candidate who can still edit (i.e.
       // voting hasn't begun) keeps the AI draft — it exists to polish their live profile.
-      const existing = await db.getApplication(session.discord_id);
+      const existing = await db.getApplication(session.discord_id, ELECTION_ID);
       if (!(existing?.status === 'submitted' && applicationEditableFor(elig.bracket))) {
         sendJson(response, 403, { error: 'Applications are not open yet.' });
         return;
@@ -10153,7 +10266,7 @@ async function handleApplicationApi(request, response) {
   }
 
   if (request.method === 'GET') {
-    const application = await db.getApplication(session.discord_id);
+    const application = await db.getApplication(session.discord_id, ELECTION_ID);
     sendJson(response, 200, {
       eligibleToRun: !!elig.canRun,
       // Per-user window: the global candidacy phase, or this holder's bracket having
@@ -10190,7 +10303,7 @@ async function handleApplicationApi(request, response) {
     // "draft" save must never silently pull the candidate out of the race — and it
     // stays editable until voting begins, then freezes so the field voters see
     // can't shift mid-vote. Every edit re-runs full validation.
-    const existing = await db.getApplication(session.discord_id);
+    const existing = await db.getApplication(session.discord_id, ELECTION_ID);
     const alreadySubmitted = existing?.status === 'submitted';
     if (alreadySubmitted && !applicationEditableFor(elig.bracket)) {
       db.recordEvent({ event: 'application.edit_blocked', discordId: session.discord_id, ok: false, detail: { reason: 'voting_open' } });
@@ -10232,6 +10345,7 @@ async function handleApplicationApi(request, response) {
     }
 
     const saved = await db.saveApplication({
+      election: ELECTION_ID,
       discordId: session.discord_id,
       discordUsername: session.profile?.username,
       ethWallet: elig.ethWallet || null,

@@ -1320,21 +1320,24 @@ That's 4 elected seats; 3 more are appointed for continuity.
 /api/application/derive` optionally drafts those stances from the candidate's own
 answers with an AI assistant (OpenAI, strict JSON schema — see
 [lib/derive-positions.js](lib/derive-positions.js)); the candidate reviews and edits
-every line before submitting. Final submission is gated by `APPLICATIONS_OPEN`.
+every line before submitting. Final submission is gated by the candidacy window (see
+"Elections and their schedule" below).
 A submitted application can be edited (full validation re-runs) until voting begins —
 through the candidacy window and the quiet period after it. It always stays submitted —
-a draft save can't silently withdraw a candidacy — and it locks once `VOTING_OPEN` is
-set, so the field can't shift mid-vote.
+a draft save can't silently withdraw a candidacy — and it locks once voting opens, so
+the field can't shift mid-vote.
 
 **Election board.** `GET /api/election` returns the public race snapshot — seats and
-candidate counts per bracket — that powers the status board. No auth or wallet needed;
-it's the same picture every voter sees.
+candidate counts per bracket, the phase flags, the election number and its `schedule`
+(ISO times, drawn as the timeline on the board) — plus `past`: earlier elections'
+results, frozen as published in [lib/election-archive.json](lib/election-archive.json).
+No auth or wallet needed; it's the same picture every voter sees.
 
 **Voting Advice Application.** `GET /api/vote` returns the propositions; `POST /api/vote`
 takes the voter's stances and ranks candidates by affinity. Matching runs **entirely
 server-side** so candidate positions never ship to the browser, and the voter's answers
 are never stored or logged. Candidate names and free-text answers stay hidden during the
-candidacy phase and are revealed once `VOTING_OPEN` is set.
+candidacy phase and are revealed once voting opens.
 
 **The official ballot.** `GET /api/ballot` returns the voter's races (mode, candidates,
 their own ballot if cast); `POST /api/ballot { bracket, choice }` casts a vote. The
@@ -1352,7 +1355,7 @@ published rules, enforced in code:
   never leaves the server; the audit log records *that* a ballot was cast, never the
   choice; there is no live tally. Each voter gets a private receipt code as proof their
   vote was counted. Only aggregate per-seat tallies are ever published, and only once
-  `RESULTS_OPEN` is set.
+  results are out (the moment voting closes).
 - **Inclusion verifiability.** With the results, each race publishes its full list of
   receipt codes (codes only — random, sorted, linked to neither voter nor choice).
   A voter finds their own code to confirm their ballot is in the count, and the list's
@@ -1361,10 +1364,12 @@ published rules, enforced in code:
   vote-buying.
 
 **The frozen electorate (continuous-holding rule).** True continuous holding can't be
-proven from a single chain read, so it's enforced as **two checkpoints**: set
-`VOTER_SNAPSHOT=<label>` and the server captures the current holder set **once** at
-startup (bulk holder data unioned with the authoritatively-verified `applicants`
-wallets, so indexing gaps can't disenfranchise a real holder). From then on, casting a
+proven from a single chain read, so it's enforced as **two checkpoints**: the server
+captures the current holder set **once**, the moment the election's applications open
+(label `election<N>`, e.g. `election2`; bulk holder data unioned with the
+authoritatively-verified `applicants` wallets, so indexing gaps can't disenfranchise a
+real holder). A server that boots after that moment captures, or reloads, at startup.
+From then on, casting a
 ballot requires the voter's wallet to be **in the snapshot AND holding at vote time**
 (eligibility is recomputed live on every ballot request — a stale session can't vote
 with an emptied wallet). Assets bought after the snapshot can't vote in this election.
@@ -1373,8 +1378,8 @@ Operations notes:
 - Capture is idempotent: restarts find the existing snapshot and reuse it; the
   electorate stays frozen. Verify the capture in the deploy logs
   (`[snapshot] '<label>' captured: N holder wallets`) before opening voting.
-- **Fail-closed**: while `VOTER_SNAPSHOT` is set but capture hasn't completed,
-  ballots are rejected (503) rather than silently skipping the check.
+- **Fail-closed**: until capture has completed, ballots are rejected (503) rather than
+  silently skipping the check.
 - Transparency: `/api/election` publishes the snapshot's size and capture date
   (never the wallet list), and the board states it under the race cards. Voters not
   in the snapshot see a clear gate explaining the rule instead of a 403.
@@ -1397,20 +1402,60 @@ candidate is to field someone who beats them. Since brackets gate running but no
 voting, the wider electorate could otherwise veto a small bracket's only candidate at
 zero cost — a brigade can force a real contest, but never vote a seat into a vacancy.
 
-Election phases are driven by env flags, in order:
+### Elections and their schedule
 
-1. `APPLICATIONS_OPEN=1` — candidacy window (the application form accepts submissions).
-2. `VOTER_SNAPSHOT=<label>` (with everything else still closed) — freezes the
-   electorate; verify the capture count in the logs.
-3. `VOTING_OPEN=1` — voting; names go public, ballots can be cast.
-4. `RESULTS_OPEN=1` (with `VOTING_OPEN` cleared) — `/api/election` publishes tallies
-   and per-race outcomes; the board renders them.
-5. If a confirmation race resolved to "reopen": set `REOPENED_BRACKETS=whale` (csv) and
-   `REOPEN_DEADLINE=<ISO date>` — that bracket's application window reopens until the
-   deadline (everything else stays closed). If new candidates entered, re-run the vote
-   with `VOTE_ROUND=2` + `VOTING_OPEN=1` (only reopened brackets are votable in round 2);
-   if nobody entered, just re-set `RESULTS_OPEN=1` — the board shows the original
-   candidates seated by rule.
+The Council is elected every term on the same tables. Every application and ballot
+carries an `election` number ([lib/db.js](lib/db.js)): June 2026 was election 1 (rows
+from before the column existed default to it), December 2026 is election 2.
+`ELECTION_ID` (default `2`) picks the live election; a past one's data is never read
+or changed, and its published results stay on the board from
+[lib/election-archive.json](lib/election-archive.json).
+
+**Phases run on a schedule, not by hand.** Each election's dates live in
+`ELECTION_SCHEDULES` in [server.js](server.js), exactly as announced to holders.
+Election 2:
+
+| Phase | Opens (UTC) | Closes (UTC) |
+| --- | --- | --- |
+| Applications | 10 Dec 2026 17:00 | 16 Dec 2026 04:59:59 |
+| Voting | 16 Dec 2026 17:00 | 20 Dec 2026 04:59:59 |
+| Results | the moment voting closes | stays out |
+| Term two | 4 Jan 2027 | |
+
+The voter snapshot is taken the moment applications open. Between the two windows
+(16 Dec 05:00 to 17:00) nothing is open and submitted applications can still be edited.
+
+Running an election:
+
+1. Before the first day: back up the database, deploy, and check `/api/election` shows
+   `"election": 2` and the schedule above. Nothing else to set.
+2. Applications open and close on their own. At the open, look for
+   `[snapshot] 'election2' captured: N holder wallets` in the deploy logs.
+3. Voting opens and closes on its own; results publish at the close.
+4. Update the roster in `index.html` (the `cb-board`) once the results are in, and
+   copy the final `/api/election` `results` into `lib/election-archive.json` before
+   the next election takes over.
+
+To move a date without a deploy, set any of `ELECTION_APPLICATIONS_OPENS`,
+`ELECTION_APPLICATIONS_CLOSES`, `ELECTION_VOTING_OPENS`, `ELECTION_VOTING_CLOSES`,
+`ELECTION_RESULTS_AT`, `ELECTION_SNAPSHOT_AT` or `ELECTION_TERM_STARTS` (ISO times).
+
+**Hand overrides, and June's leftovers.** The election-1 flags (`APPLICATIONS_OPEN`,
+`VOTING_OPEN`, `RESULTS_OPEN`, `VOTER_SNAPSHOT`, `VOTE_ROUND`, `REOPENED_BRACKETS`,
+`REOPEN_DEADLINE`, `RUNOFF_*`) only count when `ELECTION_ENV_FOR` names the live
+election. It defaults to `1`, so whatever Railway still holds from June is ignored in
+election 2 and can be deleted at leisure. To steer election 2 by hand, set
+`ELECTION_ENV_FOR=2` alongside the flag: a set flag beats the schedule both ways
+(`APPLICATIONS_OPEN=0` shuts the window early, `=1` opens it).
+
+If a confirmation race resolves to "reopen" (with `ELECTION_ENV_FOR` set to the live
+election): set `REOPENED_BRACKETS=whale` (csv) and `REOPEN_DEADLINE=<ISO date>` — that
+bracket's application window reopens until the deadline (everything else stays
+closed). If new candidates entered, re-run the vote with `VOTE_ROUND=2` +
+`VOTING_OPEN=1` (only reopened brackets are votable in round 2); if nobody entered,
+set `RESULTS_OPEN=1` — the board shows the original candidates seated by rule. A
+runoff for a vacated seat uses the `RUNOFF_*` settings described in
+[server.js](server.js).
 
 Required env vars (see `.env`):
 
@@ -1420,19 +1465,21 @@ Required env vars (see `.env`):
 - `DATABASE_URL` — Postgres connection string. Railway injects this when a Postgres
   plugin is attached. Without it, the app uses an in-memory store (fine for local dev,
   data lost on restart).
-- `APPLICATIONS_OPEN` — gates candidacy submission. Until it's truthy (`1`/`true`/`yes`/`on`),
-  the eligibility check and draft-saving stay live but final submission is blocked.
-- `VOTING_OPEN` — distinct from `APPLICATIONS_OPEN`. Until it's set, candidates are an
-  anonymous preview (pitch + matchable positions only); once set, names and full answers
-  go public, the matcher returns live results, and the ballot accepts votes.
-- `RESULTS_OPEN` — set after voting closes to publish per-race tallies and outcomes on
-  `/api/election`. Aggregates only; never set together with `VOTING_OPEN`.
-- `REOPENED_BRACKETS` / `REOPEN_DEADLINE` / `VOTE_ROUND` — the one-time reopen flow for
-  a confirmation race that resolved to "reopen nominations" (see above).
-- `VOTER_SNAPSHOT` — label of the frozen electorate snapshot (see above). Captured once
-  at startup; voting is gated on membership while set. Local testing can seed it with
-  `VOTER_SNAPSHOT_SEED=<csv wallets>` (honored only when the gitignored dev-login
-  helper is present — inert in production).
+- `ELECTION_ID` — the live election (default `2`). Its phases follow the schedule in
+  [server.js](server.js); see "Elections and their schedule" above for the date
+  overrides (`ELECTION_*`) and for `ELECTION_ENV_FOR`, which decides whether the hand
+  flags below count.
+- `APPLICATIONS_OPEN` / `VOTING_OPEN` / `RESULTS_OPEN` — hand overrides of the
+  schedule, honoured only while `ELECTION_ENV_FOR` equals `ELECTION_ID`. Truthy is
+  `1`/`true`/`yes`/`on`. Before voting opens, candidates are an anonymous preview
+  (pitch + matchable positions only); once it opens, names and full answers go public,
+  the matcher returns live results, and the ballot accepts votes.
+- `REOPENED_BRACKETS` / `REOPEN_DEADLINE` / `VOTE_ROUND` / `RUNOFF_*` — the reopen and
+  runoff flows (see above), under the same `ELECTION_ENV_FOR` rule.
+- `VOTER_SNAPSHOT` — overrides the snapshot label (default `election<N>`), under the
+  same rule. Local testing can seed the snapshot with `VOTER_SNAPSHOT_SEED=<csv
+  wallets>` (honored only when the gitignored dev-login helper is present — inert in
+  production).
 - `OPENAI_API_KEY` — enables AI-assisted position drafting on the self-nomination form.
   Optional; without it the form still works, candidates just fill in stances themselves.
   `OPENAI_MODEL` overrides the default (`gpt-5.4-mini`).
@@ -1475,8 +1522,9 @@ in-memory store, and seed the snapshot with the dev wallet:
 ```powershell
 cd $env:TEMP   # any directory without the repo .env
 $env:DATABASE_URL=''; $env:DATABASE_PUBLIC_URL=''          # in-memory store
-$env:DEV_LOGIN='1'; $env:APPLICATIONS_OPEN='1'; $env:VOTING_OPEN='1'
-$env:VOTER_SNAPSHOT='local-test'
+$env:DEV_LOGIN='1'; $env:ELECTION_ENV_FOR='2'
+$env:APPLICATIONS_OPEN='1'; $env:VOTING_OPEN='1'
+$env:ELECTION_SNAPSHOT_AT='2026-01-01T00:00:00Z'   # take the snapshot at startup
 $env:VOTER_SNAPSHOT_SEED='0xdev0000000000000000000000000000000000dead'
 node d:\hcc-player-council\server.js
 ```

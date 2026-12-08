@@ -21,7 +21,7 @@ const SAFETY_ALLOWS = new Set(['seed-phrase', 'wallet', 'metamask', 'token-trove
 // verb, NFT against nothing at all.
 //
 // What is absent is absent for a reason, and each reason was a real sentence:
-//   release   faq.a6, "its Decides power grows release by release"
+//   release   trade.cashout.route.bigWarn, "one more transaction ... to release it"
 //   approval  faq.a5, "canceled following Steam approval"
 //   piece     gx.a3, "the Gen 2 piece attaches to the NFT you already hold", which is the
 //             entitlement, not the garment inside an Outfit that our Piece page defines
