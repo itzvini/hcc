@@ -11671,4 +11671,13 @@ server.listen(port, host, () => {
     const imx = Number(h.balanceWei) / 1e18;
     console.log(`[gas-faucet] LIVE — wallet ${h.address}, float ${imx.toFixed(4)} IMX${h.lowFloat ? '  *** LOW — top up ***' : ''}`);
   }).catch(() => {});
+  // The OFAC list every grant is screened against: loaded from Postgres (so it waits for
+  // the table), then kept current from Treasury in the background. Say which list is in
+  // force on every deploy, since a missing or old one refuses every grant.
+  dbReady.then(() => gasFaucet.startScreening(db)).then(s => {
+    if (!s) return;
+    if (!s.count) return console.warn('[sanctions] no OFAC list yet — gas grants are refused until the download works.');
+    const checked = new Date(s.checkedAt).toISOString();
+    console.log(`[sanctions] OFAC list in force: ${s.count} addresses, published ${s.published || 'unknown'}, checked ${checked}${s.fresh ? '' : '  *** TOO OLD — grants refused ***'}`);
+  }).catch(err => console.error('[sanctions] start failed:', err.message));
 });

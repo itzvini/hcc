@@ -1,4 +1,5 @@
 import { t } from './i18n.js';
+import { skBallot } from './skeletons.js';
 
 // The OFFICIAL ballot — distinct from the advisory matcher in vote.js, which casts
 // nothing. One vote per seat race; votes are FINAL once cast and the voter gets a
@@ -20,6 +21,10 @@ const root = () => document.getElementById('ballot-app');
 // this keeps the matcher's "never logged" privacy guarantee while still funnelling every
 // voter through the candidates before they pick names. No skip: completing the advice is
 // the only path to the ballot.
+// The motion layer, bound late: if it never loads, voting works exactly as before.
+let mo = null;
+import('./motion.js').then(m => { mo = m; }, () => {});
+
 const ADVICE_SEEN = 'hcc-advice-seen';
 function adviceSeen() { try { return localStorage.getItem(ADVICE_SEEN) === '1'; } catch { return false; } }
 
@@ -141,8 +146,8 @@ function castControls(r) {
   const msg = raceMsg[r.bracket];
   return `
     <div class="ballot-cast-row">
-      <button class="appf-btn-primary ballot-cast ${isArmed ? 'is-armed' : ''}" type="button"
-        data-cast="${esc(r.bracket)}" ${hasSel && !isBusy ? '' : 'disabled'}>${esc(label)}</button>
+      <button class="appf-btn-primary ballot-cast ${isArmed ? 'is-armed' : ''}${isBusy ? ' morph-btn is-busy' : ''}" type="button"
+        data-cast="${esc(r.bracket)}" ${hasSel && !isBusy ? '' : 'disabled'}${isBusy ? ' aria-busy="true"' : ''}>${esc(label)}${isBusy ? '<span class="morph-spin" aria-hidden="true"></span>' : ''}</button>
       <span class="ballot-final-chip"><i aria-hidden="true"></i>${esc(t('ballot.final'))}</span>
     </div>
     ${msg ? `<div class="ballot-msg is-${esc(msg.kind)}" role="alert">${esc(msg.text)}</div>` : ''}`;
@@ -290,6 +295,8 @@ async function castVote(bracket) {
     justCast[bracket] = out.receipt;
     delete sel[bracket];
     await loadBallot(false); // re-fetch so the voted state comes from the server
+    // The vote is in and final: the moment the voter will remember gets the club's colours.
+    requestAnimationFrame(() => mo?.celebrate(root()?.querySelector('.ballot-voted.is-fresh .ballot-voted-chip')));
     return;
   }
   if (res && res.status === 409) {
@@ -300,6 +307,7 @@ async function castVote(bracket) {
   }
   raceMsg[bracket] = { kind: 'error', text: out.error || t('ballot.err') };
   render();
+  mo?.shake(root()?.querySelector(`.ballot-race[data-tier="${CSS.escape(bracket)}"] .ballot-msg`));
 }
 
 function bind(el) {
@@ -373,7 +381,7 @@ export async function loadBallot(showSpinner = true) {
   if (!el) return;
   if (showSpinner) {
     el.setAttribute('aria-busy', 'true');
-    el.innerHTML = '<div class="apply-loading"><div class="apply-spinner"></div></div>';
+    el.innerHTML = skBallot();
   }
   try {
     const res = await fetch('/api/ballot', { headers: { Accept: 'application/json' } });

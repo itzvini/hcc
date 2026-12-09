@@ -1,10 +1,15 @@
 import { t, getCurrentLang } from './i18n.js';
+import { skBoard } from './skeletons.js';
 
 // Public election-status board for the Apply & Vote panel: the election's schedule,
 // how many candidates have thrown their hat in for each holder bracket, the seats each
 // bracket elects, and which phase is live. Same picture voters see — no sign-in needed.
 // Mirrors the Apply card's premium patterns (glass, brand-accent glow, count-ups,
 // staggered reveal), and every animation set is disabled under reduced-motion.
+
+// The motion layer, bound late: if it never loads, this page works exactly as before.
+let mo = null;
+import('./motion.js').then(m => { mo = m; }, () => {});
 
 const root = () => document.getElementById('election-board');
 let lastData = null; // cached /api/election payload so a language switch can re-render
@@ -277,6 +282,7 @@ function errorView() {
 
 // Count-up the candidate tallies (respects reduced-motion / zero).
 function animateCounts(el) {
+  if (mo) { el.querySelectorAll('.race-count[data-to]').forEach((node, i) => mo.rollTo(node, String(Number(node.dataset.to) || 0), `race:${i}`)); return; }
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
   el.querySelectorAll('.race-count[data-to]').forEach(node => {
     const to = Number(node.dataset.to) || 0;
@@ -304,7 +310,7 @@ function render() {
 export async function loadElection(force = false) {
   const el = root();
   if (!el) return;
-  if (force) { el.setAttribute('aria-busy', 'true'); el.innerHTML = '<div class="apply-loading"><div class="apply-spinner"></div></div>'; }
+  if (force) { el.setAttribute('aria-busy', 'true'); el.innerHTML = skBoard(); }
   try {
     const res = await fetch('/api/election', { headers: { Accept: 'application/json' } });
     const data = await res.json();

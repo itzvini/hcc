@@ -115,6 +115,11 @@ import {
 } from './market/add-funds.js';
 import { coinIco, ico } from './market/core/icons.js';
 import { sk, skRegion, skSay } from './market/core/skel.js';
+
+// The motion layer (js/motion.js), bound late like the shell does it: if it never loads,
+// the marketplace works exactly as before, it just doesn't move.
+let mo = null;
+import('./motion.js').then(m => { mo = m; }, () => {});
 // "Your collection": the value block at the top of the dashboard. Its own module, with its
 // own state; the shell paints it, mounts its chart after each paint, and routes its clicks.
 import {
@@ -1438,8 +1443,25 @@ function collBadgeHtml(c) {
   return `<span class="trade-tile-coll is-${esc(c)}">${collIco(c)}<span>${esc(t(COLLECTIONS[c].labelKey))}</span></span>`;
 }
 
+// Von Restorff: among a wall of look-alike tiles, the cheapest one in ETH gets a look of its
+// own, so the best price on screen finds the eye instead of the other way round. One per
+// grid, only among enough tiles for "lowest" to mean something, and never across the merged
+// view, where a parcel and a Creature aren't priced against each other.
+let lowestToken = null;
+function findLowest() {
+  lowestToken = null;
+  if (allMode() || listings.length < 4) return;
+  let best = null;
+  for (const l of listings) {
+    if (l.listed === false || l.priceEth == null || l.currency === 'usdc') continue;
+    if (!best || Number(l.priceEth) < Number(best.priceEth)) best = l;
+  }
+  if (best) lowestToken = String(best.tokenId);
+}
+
 function tileHtml(it) {
   const c = rowColl(it);
+  const lowest = lowestToken !== null && String(it.tokenId) === lowestToken && it.listed !== false;
   const unlisted = it.listed === false; // scope=all rows; LAND/listed rows lack the flag
   const fiat = unlisted ? '' : fmtListingFiat(it);
   // LAND tiles show the parcel's slime pet (plot art is in the modal); if the parcel
@@ -1458,12 +1480,12 @@ function tileHtml(it) {
   const sub = c === 'land' && it.slimeName && it.parcelName
     ? `<span class="trade-tile-sub">${esc(it.parcelName)}</span>` : '';
   return `
-    <button class="trade-tile" type="button" data-act="open" data-token="${esc(it.tokenId)}" data-coll="${esc(c)}">
+    <button class="trade-tile${lowest ? ' is-standout' : ''}" type="button" data-act="open" data-token="${esc(it.tokenId)}" data-coll="${esc(c)}">
       <div class="trade-tile-media">${img}${collBadgeHtml(c)}${rankChip(it.rank)}${rarityChip(it.rarity)}${unlisted ? '' : sourceChipHtml(it)}</div>
       <div class="trade-tile-body">
         <span class="trade-tile-name">${esc(it.name)}</span>
         ${sub}
-        ${price}
+        ${price}${lowest ? `<span class="trade-tile-lowest">${esc(t('trade.tile.lowest'))}</span>` : ''}
         ${fiat ? `<span class="trade-tile-usd">${esc(fiat)}</span>` : ''}
       </div>
     </button>`;
@@ -1497,7 +1519,8 @@ function gridInnerHtml() {
     }
     return `<div class="trade-grid-state"><div class="trade-grid-state-ico" aria-hidden="true">${ico('bag', 40)}</div><p>${esc(t('trade.browse.empty'))}</p></div>`;
   }
-  return listings.map(tileHtml).join('');
+  findLowest();
+  return listings.map(it => tileHtml(it)).join('');
 }
 
 function loadMoreHtml() {
@@ -1512,6 +1535,13 @@ function patchGrid() {
   g.classList.remove('is-busy');
   g.innerHTML = gridInnerHtml();
   patchLoadMore();
+  staggerTiles();
+}
+
+// New tiles rise in one after another; tiles already on screen stay put through a repaint.
+function staggerTiles() {
+  const g = root()?.querySelector('#trade-grid');
+  if (g && mo) mo.revealNew(g, '.trade-tile', el => `${el.dataset.coll}:${el.dataset.token}`, { id: 'trade-grid' });
 }
 
 // The "load more" button on its own. Its pending state is the only thing that changes when
@@ -1533,6 +1563,8 @@ function appendTiles(sel, moreSel, rows, render, moreHtml, rowClass) {
   g.insertAdjacentHTML('beforeend', rows.map(render).join(''));
   const lm = root()?.querySelector(moreSel);
   if (lm) lm.innerHTML = moreHtml();
+  // The new page rises in, card after card, under the ones already there.
+  if (sel === '#trade-grid') staggerTiles();
   return true;
 }
 
@@ -1677,7 +1709,7 @@ function actOnColl(c) {
   patchWalletBar();
 }
 
-async function openModal(tokenId, itemColl) {
+async function openModal(tokenId, itemColl, src = null) {
   if (allMode()) actOnColl(itemColl);
   modalToken = tokenId; modalMeta = null; modalLoading = true; buyState = null;
   tokenOffers = null;
@@ -1689,11 +1721,11 @@ async function openModal(tokenId, itemColl) {
   if (slimeRow) { // LAND detail is in the row — render immediately, no token fetch
     modalMeta = slimeModalMeta(slimeRow);
     modalLoading = false;
-    patchModal();
+    openModalFrom(src);
     if (!modalMeta.owner) fetchLandOwner(tokenId); // unlisted parcel → fill owner from chain
     return;
   }
-  patchModal();
+  openModalFrom(src);
   try {
     const res = await fetch(`${C().api}/token/${encodeURIComponent(tokenId)}`, { headers: { Accept: 'application/json' } });
     if (res.ok) modalMeta = await res.json();
@@ -1703,11 +1735,80 @@ async function openModal(tokenId, itemColl) {
 }
 export function closeTradeModal() { closeModal(); }
 
-function closeModal() {
+function closeModal({ animate = true } = {}) {
   if (buyState && BUY_BUSY_PHASES.has(buyState.phase)) return; // don't lose an in-flight purchase
-  modalToken = null; modalMeta = null; buyState = null;
-  syncTradeUrl();
-  patchModal();
+  const leaving = modalToken;
+  const m = root()?.querySelector('#trade-modal');
+  const art = m?.querySelector('.trade-modal-img');
+  const card = m?.querySelector('.trade-modal-card');
+  const tile = animate ? tileFor(leaving) : null;
+  const shut = () => {
+    modalToken = null; modalMeta = null; buyState = null;
+    syncTradeUrl();
+    patchModal();
+  };
+  // Closing runs the opening backwards: the sheet folds back into its tile and the
+  // picture flies home. Only when that tile is still on screen to fly to.
+  if (mo && tile && art && card) {
+    mo.morph(shut, {
+      kind: 'modal',
+      share: [[card, 'trade-card'], [art, 'trade-art']],
+      to: () => [[tile, 'trade-card'], [tile.querySelector('.trade-tile-img'), 'trade-art']],
+    });
+    return;
+  }
+  shut();
+}
+
+// The grid tile showing a token, if it's on screen right now (a tile scrolled out of view
+// is nowhere to fly to).
+function tileFor(tokenId) {
+  if (tokenId == null) return null;
+  const tile = [...(root()?.querySelectorAll('#trade-grid .trade-tile') || [])]
+    .find(el => String(el.dataset.token) === String(tokenId));
+  if (!tile) return null;
+  const r = tile.getBoundingClientRect();
+  return r.bottom > 0 && r.top < innerHeight ? tile : null;
+}
+
+// The first paint of the detail view. Opened from a tile, the tile itself becomes the
+// sheet and its picture flies into the big frame (shared element transition). Without the
+// View Transitions API the sheet grows out of the point you tapped instead.
+function openModalFrom(src) {
+  const m = root()?.querySelector('#trade-modal');
+  const wasOpen = m && !m.hidden;
+  const card = () => m?.querySelector('.trade-modal-card');
+  const tile = src?.closest?.('.trade-tile');
+  if (!mo || !m || wasOpen) { patchModal(); return; }
+  if (tile) {
+    const vt = mo.morph(() => { patchModal(); card()?.classList.add('is-settled'); }, {
+      kind: 'modal',
+      share: [[tile, 'trade-card'], [tile.querySelector('.trade-tile-img'), 'trade-art']],
+      to: () => [[card(), 'trade-card'], [m.querySelector('.trade-modal-img'), 'trade-art']],
+    });
+    if (vt) return;
+    // No transition ran (no API, reduced motion, hidden tab): the update already did.
+    card()?.classList.remove('is-settled');
+  } else {
+    patchModal();
+  }
+  if (!matchMedia('(max-width: 620px)').matches && card()) {
+    card().classList.add('is-settled');
+    mo.growFrom(card(), tile || null);
+  }
+}
+
+// On a phone the detail view is a bottom sheet: drag it down, or flick it, to close. Bound
+// again whenever a full render replaces the modal element.
+function bindModalSheet() {
+  const card = root()?.querySelector('#trade-modal .trade-modal-card');
+  if (!mo || !card || card.dataset.sheet) return;
+  card.dataset.sheet = '1';
+  mo.sheet(card, {
+    dir: 'down',
+    enabled: () => matchMedia('(max-width: 620px)').matches && !(buyState && BUY_BUSY_PHASES.has(buyState.phase)),
+    onClose: () => closeModal({ animate: false }),
+  });
 }
 
 // Resolve the listing for a deep-linked token the grid feed doesn't have. Creatures
@@ -2285,7 +2386,7 @@ function assistSigninWouldHelp(g, a) {
 // thing to whoever is reading it, so they read the same.
 const GAS_USED_REASONS = new Set(['account_used', 'highrise_used', 'wallet_used']);
 
-// Our fault, and passing: the sanctions oracle unreachable, an RPC read that threw, the
+// Our fault, and passing: the sanctions list missing or out of date, an RPC read that threw, the
 // float dry, a rate limit. The member still qualifies and their one claim is UNSPENT, so
 // the honest answer is "ask again", not "here's how to buy your own".
 // Telling them to top up themselves is the worst thing we can say to this member: the
@@ -3295,6 +3396,20 @@ function buyAreaHtml(it) {
 function setBuy(phase, extra) {
   buyState = { phase, ...extra };
   patchModal();
+  if (phase === 'done') requestAnimationFrame(boughtMoment);
+}
+
+// The end of a purchase is the part people remember, so it gets the biggest moment on the
+// site: club confetti out of the artwork, then the artwork flies to the Dashboard tab,
+// which is where it now lives. A tick in a status line is easy to miss; a Creature flying
+// across the screen is not.
+function boughtMoment() {
+  if (!mo) return;
+  const art = root()?.querySelector('#trade-modal .trade-modal-img');
+  const status = root()?.querySelector('#trade-modal .trade-status.is-ok') || art;
+  mo.celebrate(status, { count: 34 });
+  const dash = root()?.querySelector('[data-act="trade-tab"][data-tab="dashboard"]');
+  if (art && dash) setTimeout(() => mo.flyTo(art, dash, { size: 40 }), 420);
 }
 
 // Server prepare-error codes → friendly copy.
@@ -4162,7 +4277,10 @@ function acceptServerError(code) {
   return t(KEY[code] || 'trade.err.acceptUnavailable');
 }
 
-function setOffer(phase, extra) { offerState = { phase, ...extra }; patchModal(); patchCollStrip(); }
+function setOffer(phase, extra) {
+  offerState = { phase, ...extra }; patchModal(); patchCollStrip();
+  if (phase === 'done' && mo) requestAnimationFrame(() => mo.celebrate(root()?.querySelector('.trade-status.is-ok'), { count: 18 }));
+}
 function setAccept(phase, extra) { acceptState = { phase, ...extra }; patchModal(); patchSellView(); patchDashboardView(); }
 
 // Place an offer: prepare → (one-time ERC20 approval) → sign typed data → create.
@@ -4429,7 +4547,7 @@ function modalHtml() {
   return `
     <div id="trade-modal" class="trade-modal" ${modalToken ? '' : 'hidden'} role="dialog" aria-modal="true" aria-label="${esc(t('trade.modal.aria'))}">
       <div class="trade-modal-backdrop" data-act="close"></div>
-      <div class="trade-modal-card">${modalToken ? modalCardHtml() : ''}</div>
+      <div class="trade-modal-card${modalToken ? ' is-settled' : ''}">${modalToken ? modalCardHtml() : ''}</div>
     </div>`;
 }
 function patchModal() {
@@ -4438,6 +4556,9 @@ function patchModal() {
   m.hidden = !modalToken;
   document.body.classList.toggle('trade-modal-open', !!modalToken);
   m.querySelector('.trade-modal-card').innerHTML = modalToken ? modalCardHtml() : '';
+  // Closed, the next open plays its entrance again; open, repaints never replay it.
+  if (!modalToken) m.querySelector('.trade-modal-card').classList.remove('is-settled');
+  bindModalSheet();
   // Focus the dialog on open only — status repaints during a buy must not steal focus.
   if (modalToken && !m.contains(document.activeElement)) m.querySelector('.trade-modal-close')?.focus();
   // Resolve the holder behind the owner wallet (cached; repaints itself when it lands).
@@ -4851,7 +4972,7 @@ function filterSideHtml() {
              vocabulary with the art beside it, and it links back here filtered, so anyone
              who doesn't already know what "Glowing Torn Socket Eyes" looks like can go see. -->
         ${coll === 'creatures' || allMode() ? `<a class="trade-flt-see" href="/collections/traits">${
-          esc(t('trade.filter.seeTraits'))}<span aria-hidden="true">→</span></a>` : ''}
+          esc(t('trade.filter.seeTraits'))}<span class="cta-arrow" aria-hidden="true">→</span></a>` : ''}
       </div>
       <button type="button" class="trade-send trade-side-done" data-act="flt-drawer">${esc(t('trade.filter.done'))}</button>
     </div>
@@ -8220,7 +8341,7 @@ function sellSingleHtml() {
       ${isLand ? sellDestPickerHtml() : ''}
       ${isLand ? landSellDurationHtml() : ''}
       <button class="trade-send" id="trade-sell-submit" type="submit" ${sellBusy || !sellSel ? 'disabled' : ''}>
-        ${esc(t('trade.sell.btn'))} <span aria-hidden="true">→</span></button>
+        ${esc(t('trade.sell.btn'))} <span class="cta-arrow" aria-hidden="true">→</span></button>
       <div id="trade-sell-status" role="status" aria-live="polite">${sellStatusHtml()}</div>
     </form>
     <div id="trade-sell-instant">${isLand ? landInstantSellHtml() : instantSellHtml()}</div>`;
@@ -8320,7 +8441,7 @@ function sellMassHtml() {
         <div class="trade-mass-rows">${rows}</div>
         ${totalLine ? `<div class="trade-mass-total">${totalLine}</div>` : ''}
         <button class="trade-send" id="trade-mass-submit" type="submit" ${busy || total <= 0 ? 'disabled' : ''}>
-          ${esc(t('trade.mass.sell.btn').replace('{n}', String(items.length)))} <span aria-hidden="true">→</span></button>
+          ${esc(t('trade.mass.sell.btn').replace('{n}', String(items.length)))} <span class="cta-arrow" aria-hidden="true">→</span></button>
         <div id="trade-mass-status" role="status" aria-live="polite">${massStatusHtml()}</div>
       </form>
     </div>`;
@@ -8699,7 +8820,7 @@ function transferSideHtml() {
         <input id="trade-to" type="text" value="${esc(to)}" placeholder="0x…" autocomplete="off" spellcheck="false" /></label>
       <div id="trade-to-check" aria-live="polite">${transferCheckHtml()}</div>
       ${money ? xferNetAckHtml() : ''}
-      <button class="trade-send" id="trade-send" type="submit" ${transferSendAllowed() ? '' : 'disabled'}>${esc(label)} <span aria-hidden="true">→</span></button>
+      <button class="trade-send" id="trade-send" type="submit" ${transferSendAllowed() ? '' : 'disabled'}>${esc(label)} <span class="cta-arrow" aria-hidden="true">→</span></button>
       <div class="trade-status" id="trade-status" role="status" aria-live="polite">${statusInner}</div>
     </form>`;
 }
@@ -8969,7 +9090,11 @@ function patchSellStatus() {
   const btn = root()?.querySelector('#trade-sell-submit');
   if (btn) btn.disabled = !!(sellState && SELL_BUSY_PHASES.has(sellState.phase)) || !sellSel || tradingPaused();
 }
-function setSell(phase, extra) { sellState = { phase, ...extra }; patchSellStatus(); }
+function setSell(phase, extra) {
+  sellState = { phase, ...extra }; patchSellStatus();
+  // A listing going live is a peak too: the status line gets the burst.
+  if (phase === 'done' && mo) requestAnimationFrame(() => mo.celebrate(root()?.querySelector('.trade-status.is-ok'), { count: 22 }));
+}
 
 // Sign a server-built EIP-712 payload with the connected wallet.
 function signTypedData(typedData) {
@@ -9757,12 +9882,18 @@ async function refreshAllBalances() {
   const merged = {};
   for (const k of ['cCount', 'cEth', 'imx', 'lCount', 'lEth']) merged[k] = next[k] ?? prev[k] ?? null;
   allBalCache.set(reqAccount, merged);
-  const put = (id, v) => { const el = root()?.querySelector(id); if (el && v != null) el.textContent = v; };
+  const put = (id, v) => { const el = root()?.querySelector(id); if (el && v != null) setFigure(el, v); };
   put('#trade-bal', merged.cCount);
   put('#trade-bal-eth', merged.cEth);
   put('#trade-bal-imx', merged.imx);
   put('#trade-bal-land', merged.lCount);
   put('#trade-bal-land-eth', merged.lEth);
+}
+
+// A wallet figure that changes rolls its changed digits (js/motion.js roll); a repaint that
+// writes the same figure moves nothing.
+function setFigure(el, text) {
+  if (mo) mo.roll(el, String(text)); else el.textContent = text;
 }
 
 async function refreshBalance() {
@@ -9772,7 +9903,7 @@ async function refreshBalance() {
   const key = `${account}|${coll}`; // drop stale writes if the user moved on mid-read
   if (coll === 'land') {
     const count = Array.isArray(owned) ? String(owned.length) : '—';
-    el.textContent = count;
+    setFigure(el, count);
     let ethTxt = null;
     // On mainnet, read straight from the wallet (authoritative — matches MetaMask exactly).
     // Off mainnet, fall back to the server (it can read mainnet whatever chain the wallet
@@ -9787,7 +9918,7 @@ async function refreshBalance() {
     }
     if (key !== `${account}|${coll}`) return;
     const ethEl = root()?.querySelector('#trade-bal-eth');
-    if (ethEl && ethTxt != null) ethEl.textContent = ethTxt;
+    if (ethEl && ethTxt != null) setFigure(ethEl, ethTxt);
     balCache.set(key, { count, eth: ethTxt ?? balCache.get(key)?.eth });
     return;
   }
@@ -9796,11 +9927,11 @@ async function refreshBalance() {
   const count = bal == null ? '—' : String(bal);
   const ethTxt = fmtWeiEth(zkEth);
   const imxTxt = fmtWeiEth(imx);
-  el.textContent = count;
+  setFigure(el, count);
   const ethEl = root()?.querySelector('#trade-bal-eth');
-  if (ethEl) ethEl.textContent = ethTxt;
+  if (ethEl) setFigure(ethEl, ethTxt);
   const imxEl = root()?.querySelector('#trade-bal-imx');
-  if (imxEl) imxEl.textContent = imxTxt;
+  if (imxEl) setFigure(imxEl, imxTxt);
   balCache.set(key, { count, eth: ethTxt, imx: imxTxt });
 }
 
@@ -9840,6 +9971,8 @@ function render() {
   // the boot spinner up while already claiming the panel was ready.
   el.setAttribute('aria-busy', 'false');
   ensureDelegation();
+  staggerTiles();
+  bindModalSheet();
   if (account && (allMode() || coll === 'land' || onZk())) {
     refreshBalance();
     maybeLoadSeller();
@@ -9938,13 +10071,27 @@ function onClick(e) {
       if (coll === 'creatures') { loadCollOffers(); loadListings(true); }
       else { loadLandCollOffers(); loadListings(true); }
       return;
-    case 'open':       return openModal(target.dataset.token, target.dataset.coll);
+    case 'open':       return openModal(target.dataset.token, target.dataset.coll, target);
     case 'close':      return closeModal();
     case 'copy':       return copyValue(target);
     case 'buy':        return handleBuy(target.dataset.listing);
-    case 'trade-tab':
+    case 'trade-tab': {
       if (tradeTab === target.dataset.tab) return;
-      return openTradeTab(target.dataset.tab);
+      // The mint pill slides to the view you picked and the view arrives from that side.
+      // Not out of a money screen: leaving one can stop to ask, and nothing may hang a
+      // transition on a question.
+      const want = target.dataset.tab;
+      if (!mo || onFundsView()) return openTradeTab(want);
+      const order = ['buy', 'sell', 'transfer', 'sales', 'dashboard'];
+      const pill = () => root()?.querySelector('.trade-tabs .seg-btn.is-active');
+      mo.morph(() => openTradeTab(want), {
+        kind: 'sub',
+        dir: order.indexOf(want) < order.indexOf(tradeTab) ? 'back' : 'forward',
+        share: [[pill(), 'seg-pill']],
+        to: () => [[pill(), 'seg-pill']],
+      });
+      return;
+    }
     case 'coll': {
       const want = target.dataset.coll;
       const wantAll = want === 'all';

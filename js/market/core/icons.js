@@ -83,7 +83,7 @@ const PATHS = {
 export function ico(name, size = 20, cls = '') {
   const d = PATHS[name];
   if (!d) { console.error(`[market] no icon named "${name}"`); return ''; }
-  return `<svg class="trade-ico${cls ? ` ${cls}` : ''}" viewBox="0 0 24 24" width="${size}" height="${size}"`
+  return `<svg class="trade-ico ico-${name}${cls ? ` ${cls}` : ''}" viewBox="0 0 24 24" width="${size}" height="${size}"`
     + ` fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"`
     + ` aria-hidden="true" focusable="false">${d}</svg>`;
 }

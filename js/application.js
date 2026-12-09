@@ -1,8 +1,13 @@
 import { t } from './i18n.js';
+import { skForm } from './skeletons.js';
 
 // Candidate self-nomination form. Mounted by apply.js when a signed-in holder is
 // eligible to run. Server re-checks eligibility on every save (never trust client).
 // Question ids must match APPLICATION_QUESTIONS in server.js.
+
+// The motion layer, bound late: if it never loads, the form works exactly as before.
+let mo = null;
+import('./motion.js').then(m => { mo = m; }, () => {});
 
 const QUESTIONS = ['track', 'theme', 'gen2', 'value', 'roadmap', 'communication', 'represent', 'seat'];
 const CONSENTS  = ['seat', 'publish', 'hold'];
@@ -221,7 +226,7 @@ function showMsg(kind, text) {
 // Mount the application flow into `container`. onBack() returns to the eligibility view.
 export async function openApplication(container, onBack) {
   active = null;
-  container.innerHTML = '<div class="apply-loading"><div class="apply-spinner"></div></div>';
+  container.innerHTML = skForm();
 
   let data;
   try {
@@ -268,17 +273,28 @@ export async function openApplication(container, onBack) {
       if (status === 'submitted' && !canSave) { showMsg('error', t(isUpdate ? 'app.locked.note' : 'app.closed.note')); return; }
       const payload = { ...collect(), status };
       if (status === 'submitted' && !payload.consent) { showMsg('error', t('app.err.consent')); return; }
+      // The button you pressed becomes the spinner (morph); the others just wait.
+      const pressedBtn = container.querySelector(status === 'submitted' ? '#app-submit' : '#app-save');
       container.querySelectorAll('button').forEach(b => (b.disabled = true));
+      mo?.busy(pressedBtn, true);
       showMsg('info', status === 'submitted' ? t(isUpdate ? 'app.updating' : 'app.submitting') : t('app.saving'));
       const { ok, status: code, data: res } = await postApplication(payload);
       container.querySelectorAll('button').forEach(b => (b.disabled = false));
       if (!ok) {
+        mo?.busy(pressedBtn, false, { result: 'fail' });
         showMsg('error', code === 422 ? t('app.err.required') : (res.error || t('app.err.generic')));
         return;
       }
       data.application = res.application;
-      if (status === 'submitted') { data.justUpdated = isUpdate; render('view'); }
-      else { showMsg('ok', t('app.saved')); }
+      if (status === 'submitted') {
+        data.justUpdated = isUpdate;
+        render('view');
+        // Peak-end: standing for the Council is a big step, and the screen should say so.
+        if (!isUpdate) requestAnimationFrame(() => mo?.celebrate(container.querySelector('.apply-pill') || container, { count: 34 }));
+      } else {
+        mo?.busy(pressedBtn, false, { result: 'ok' });
+        showMsg('ok', t('app.saved'));
+      }
     };
 
     // AI-draft positions from the open answers (candidate reviews/edits after).

@@ -1,4 +1,5 @@
 import { t, getCurrentLang } from './i18n.js';
+import { skSales } from './skeletons.js';
 import { codexHref } from './entity-url.js';
 
 // Creature Traits — the Collections tab's second view, beside the release archive.
@@ -554,7 +555,7 @@ function openPiece(category, value) {
 // spinner. Only an answered request can leave the block empty, and that answer is [].
 function salesHtml(ty, val) {
   const rows = salesCache.get(salesKey(ty, val));
-  if (!rows || rows === 'loading') return `<div class="ctr-sales is-loading"><div class="apply-spinner"></div></div>`;
+  if (!rows || rows === 'loading') return `<div class="ctr-sales is-loading">${skSales()}</div>`;
   if (!rows.length) return `<p class="ctr-sales-none">${esc(t('ctr.insp.nosales'))}</p>`;
   return `<div class="ctr-sales">
     <span class="ctr-sales-h">${esc(t('ctr.insp.sales'))}</span>

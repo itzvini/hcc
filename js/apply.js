@@ -1,9 +1,32 @@
 import { t } from './i18n.js';
+import { skMember } from './skeletons.js';
 import { openApplication, rerenderApplication } from './application.js';
 
 // Council "Apply & Vote" panel: Discord sign-in → eligibility check, styled as the
 // entrance to a premium members' club. All dynamic copy goes through t(); any
 // user-supplied value (Discord name, wallet) is escaped before being injected.
+
+// The motion layer, bound late: if it never loads, this page works exactly as before.
+let mo = null;
+const moReady = import('./motion.js').then(m => (mo = m), () => null);
+
+// Coming back from Discord is the moment a member waits to hear "you're in", so that one
+// load shows its work: the three checks the server really runs, ticking off in turn
+// (labour illusion). A click on any Discord sign-in link leaves a note for the return trip;
+// it only counts for a few minutes, so a sign-in started elsewhere and abandoned doesn't
+// replay the checks on some later visit.
+const SIGNIN_NOTE = 'hcc-signin-at';
+document.addEventListener('click', e => {
+  if (!e.target.closest?.('a[href^="/api/auth/discord/login"]')) return;
+  try { sessionStorage.setItem(SIGNIN_NOTE, String(Date.now())); } catch { /* private mode */ }
+}, true);
+function takeSigninNote() {
+  try {
+    const at = Number(sessionStorage.getItem(SIGNIN_NOTE));
+    sessionStorage.removeItem(SIGNIN_NOTE);
+    return at > 0 && Date.now() - at < 5 * 60 * 1000 && !new URLSearchParams(location.search).get('auth');
+  } catch { return false; }
+}
 
 const root = () => document.getElementById('apply-app');
 let lastState = null; // cached /api/me payload so a language switch can re-render
@@ -163,13 +186,15 @@ function eligibilityView(profile, e, phase = {}) {
       </div>
 
       <p class="apply-note">${esc(note)}</p>
-      ${showVote ? `<button class="appf-btn-primary apply-run-cta apply-vote-cta" type="button" id="apply-vote">${esc(t('apply.cta.vote'))} <span aria-hidden="true">↓</span></button>` : ''}
-      ${showRun ? `<button class="${showVote ? 'apply-btn-ghost' : 'appf-btn-primary'} apply-run-cta" type="button" id="apply-run">${esc(t('app.cta'))} <span aria-hidden="true">→</span></button>` : ''}
+      ${showVote ? `<button class="appf-btn-primary apply-run-cta apply-vote-cta" type="button" id="apply-vote">${esc(t('apply.cta.vote'))} <span class="cta-arrow is-down" aria-hidden="true">↓</span></button>` : ''}
+      ${showRun ? `<button class="${showVote ? 'apply-btn-ghost' : 'appf-btn-primary'} apply-run-cta" type="button" id="apply-run">${esc(t('app.cta'))} <span class="cta-arrow" aria-hidden="true">→</span></button>` : ''}
     </div>`;
 }
 
 // Count-up the holdings stats (respects reduced-motion).
 function animateCounts(el) {
+  // Rolling numbers: digits roll up from zero on first sight, and only changed digits roll after.
+  if (mo) { el.querySelectorAll('.apply-stat-n[data-to]').forEach((node, i) => mo.rollTo(node, String(Number(node.dataset.to) || 0), `apply:${i}`)); return; }
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
   el.querySelectorAll('.apply-stat-n[data-to]').forEach(node => {
     const to = Number(node.dataset.to) || 0;
@@ -208,17 +233,36 @@ function render() {
   animateCounts(el);
 }
 
+function workView() {
+  return `
+    <div class="apply-gate apply-work" data-reveal aria-busy="true">
+      <div class="apply-aurora" aria-hidden="true"></div>
+      <span class="apply-pill">${esc(t('apply.members.badge'))}</span>
+      <h3 class="apply-gate-h">${esc(t('apply.work.h'))}</h3>
+      <div class="apply-work-steps"></div>
+    </div>`;
+}
+
 export async function loadApply(force = false) {
   const el = root();
   if (!el) return;
-  if (force) { el.setAttribute('aria-busy', 'true'); el.innerHTML = '<div class="apply-loading"><div class="apply-spinner"></div></div>'; }
-  try {
-    const res = await fetch('/api/me', { headers: { Accept: 'application/json' } });
-    lastState = await res.json();
-  } catch {
-    lastState = { authenticated: false };
+  if (force) { el.setAttribute('aria-busy', 'true'); el.innerHTML = skMember(); }
+  const fetching = fetch('/api/me', { headers: { Accept: 'application/json' } })
+    .then(res => res.json())
+    .catch(() => ({ authenticated: false }));
+  const signingIn = takeSigninNote();
+  if (signingIn && await moReady && !mo.reduced()) {
+    el.setAttribute('aria-busy', 'true');
+    el.innerHTML = workView();
+    await mo.steps(el.querySelector('.apply-work-steps'),
+      [t('apply.work.discord'), t('apply.work.wallet'), t('apply.work.count')], fetching, { esc });
   }
+  lastState = await fetching;
   render();
+  // Peak-end: a member who just signed in and is in gets the moment, on their tier badge.
+  if (signingIn && lastState?.eligibility?.isMember) {
+    requestAnimationFrame(() => mo?.celebrate(el.querySelector('.apply-tier') || el.querySelector('.apply-member'), { count: 30 }));
+  }
 }
 
 // Re-render with cached state after a language switch. If the application form is

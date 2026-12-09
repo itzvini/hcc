@@ -1,0 +1,417 @@
+/* ==========================================================================================
+   Motion layer. The CSS half of js/motion.js: how the site moves between states, and how
+   it answers a touch. Loaded after styles.css so it can settle the few places the two meet.
+
+   Every effect here animates transform (or the individual translate/scale/rotate
+   properties) and opacity only. The last block switches all of it off under
+   prefers-reduced-motion: the states still change, nothing travels.
+   ========================================================================================== */
+
+:root {
+  --mo-out: cubic-bezier(.2, .8, .2, 1);
+  --mo-in: cubic-bezier(.4, 0, 1, 1);
+  --mo-spring: cubic-bezier(.34, 1.56, .64, 1);
+  --mo-fast: 160ms;
+  --mo-base: 280ms;   /* the Doherty line is 400ms: every answer lands inside it */
+}
+
+/* ---------- Shared element and page transitions (View Transitions API) ---------- */
+
+/* The overlay the browser draws during a transition must never swallow a tap: the page
+   underneath is already the new one, so a click goes straight through to it. Motion you
+   can interrupt, not motion you wait out. */
+::view-transition { pointer-events: none; }
+
+/* The nav bar is the same object on every page, so it holds still while the page changes
+   under it (or slides into its docked place when the masthead scrolls away). */
+.page-tabs { view-transition-name: site-nav; }
+::view-transition-group(site-nav) { animation-duration: var(--mo-base); animation-timing-function: var(--mo-out); z-index: 50; }
+
+/* Page change: the old page steps aside the way you're going, the new one arrives from
+   the other side. Direction follows the nav order, so the site has a geography. */
+html[data-vt="page"]::view-transition-old(root) {
+  animation: vt-page-out var(--mo-fast) var(--mo-in) both;
+  mix-blend-mode: normal;
+}
+html[data-vt="page"]::view-transition-new(root) {
+  animation: vt-page-in 300ms var(--mo-out) 30ms both;
+  mix-blend-mode: normal;
+}
+html[data-vt="page"][data-vt-dir="back"]::view-transition-old(root) { animation-name: vt-page-out-back; }
+html[data-vt="page"][data-vt-dir="back"]::view-transition-new(root) { animation-name: vt-page-in-back; }
+@keyframes vt-page-out      { to   { opacity: 0; transform: translateX(-28px); } }
+@keyframes vt-page-in       { from { opacity: 0; transform: translateX(34px); } }
+@keyframes vt-page-out-back { to   { opacity: 0; transform: translateX(28px); } }
+@keyframes vt-page-in-back  { from { opacity: 0; transform: translateX(-34px); } }
+
+/* Sub-pages (a section inside a page): a quicker, shorter version of the same move. */
+html[data-vt="sub"]::view-transition-old(root) { animation: vt-sub-out 130ms var(--mo-in) both; mix-blend-mode: normal; }
+html[data-vt="sub"]::view-transition-new(root) { animation: vt-sub-in 240ms var(--mo-out) 20ms both; mix-blend-mode: normal; }
+html[data-vt="sub"][data-vt-dir="back"]::view-transition-old(root) { animation-name: vt-sub-out-back; }
+html[data-vt="sub"][data-vt-dir="back"]::view-transition-new(root) { animation-name: vt-sub-in-back; }
+@keyframes vt-sub-out      { to   { opacity: 0; transform: translateX(-14px); } }
+@keyframes vt-sub-in       { from { opacity: 0; transform: translateX(18px); } }
+@keyframes vt-sub-out-back { to   { opacity: 0; transform: translateX(14px); } }
+@keyframes vt-sub-in-back  { from { opacity: 0; transform: translateX(-18px); } }
+
+/* The highlight pill is one object that travels from the page you left to the page you
+   picked: it stretches along the way and squashes as it lands. */
+::view-transition-group(nav-pill),
+::view-transition-group(sub-pill),
+::view-transition-group(seg-pill) {
+  animation-duration: 340ms; animation-timing-function: cubic-bezier(.3, 1.25, .5, 1); z-index: 60;
+}
+::view-transition-image-pair(nav-pill),
+::view-transition-image-pair(sub-pill),
+::view-transition-image-pair(seg-pill) { animation: vt-stretch 340ms ease-in-out; }
+@keyframes vt-stretch {
+  0%   { transform: scale(1, 1); }
+  45%  { transform: scale(1.14, .84); }
+  80%  { transform: scale(.96, 1.06); }
+  100% { transform: scale(1, 1); }
+}
+::view-transition-old(nav-pill), ::view-transition-new(nav-pill),
+::view-transition-old(sub-pill), ::view-transition-new(sub-pill),
+::view-transition-old(seg-pill), ::view-transition-new(seg-pill) { height: 100%; }
+
+/* A card opening into its detail view: the tile becomes the sheet and its picture flies
+   into the big frame. Closing runs the same path backwards. */
+::view-transition-group(trade-card),
+::view-transition-group(trade-art),
+::view-transition-group(item-card),
+::view-transition-group(item-art) {
+  animation-duration: 380ms; animation-timing-function: cubic-bezier(.2, .85, .25, 1);
+}
+::view-transition-group(trade-art), ::view-transition-group(item-art) { z-index: 70; }
+::view-transition-old(trade-art), ::view-transition-new(trade-art),
+::view-transition-old(item-art), ::view-transition-new(item-art) {
+  height: 100%; object-fit: cover; overflow: clip;
+}
+::view-transition-old(trade-card), ::view-transition-new(trade-card),
+::view-transition-old(item-card), ::view-transition-new(item-card) { height: 100%; }
+html[data-vt="modal"]::view-transition-old(root),
+html[data-vt="modal"]::view-transition-new(root) { animation-duration: 260ms; }
+
+/* ---------- Rolling numbers ---------- */
+
+/* Figures that roll keep every digit the same width, so a 1 rolling into an 8 can't make
+   the whole number twitch sideways. */
+.rolls { font-variant-numeric: tabular-nums; }
+.roll { white-space: pre; }
+.roll-c {
+  display: inline-block; position: relative; white-space: pre;
+  /* clip-path, not overflow: an inline-block with overflow set moves its baseline to the
+     bottom edge, and the digit would jump down a few pixels the moment it starts rolling. */
+  clip-path: inset(-.1em -.06em);
+}
+.roll-n { display: inline-block; }
+.roll-o { position: absolute; left: 0; top: 0; }
+.roll-sr {
+  position: absolute; width: 1px; height: 1px; overflow: hidden;
+  clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap;
+}
+
+/* ---------- Morph: the button becomes its own spinner ---------- */
+
+.morph-btn { position: relative; --morph-ink: var(--hr-on-primary); }
+.apply-btn-ghost.morph-btn, .trade-btn-ghost.morph-btn { --morph-ink: var(--hr-primary); }
+.morph-spin {
+  position: absolute; left: 50%; top: 50%; width: 22px; height: 22px; margin: -11px 0 0 -11px;
+  border-radius: 50%; pointer-events: none; opacity: 0; scale: .3;
+  display: grid; place-items: center;
+}
+.morph-spin::before {
+  content: ""; position: absolute; inset: 0; border-radius: 50%;
+  background: conic-gradient(from 0deg, transparent 0 18%, var(--morph-ink) 85%, transparent 86%);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2.5px));
+          mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2.5px));
+}
+.morph-btn.is-busy {
+  color: transparent !important; text-shadow: none !important;
+  pointer-events: none; cursor: progress;
+  animation: morph-shrink .34s var(--mo-out) forwards;
+}
+.morph-btn.is-busy:disabled { opacity: 1; filter: none; }
+.morph-btn.is-busy > :not(.morph-spin) { opacity: 0; transition: opacity .12s; }
+.morph-btn.is-busy > .morph-spin { opacity: 1; scale: 1; transition: opacity .2s .14s, scale .34s .14s var(--mo-spring); }
+.morph-btn.is-busy > .morph-spin::before { animation: spin .75s linear infinite; }
+/* Done: the ring becomes a tick that pops; failed, the button shakes (motion.js) and
+   opens back up. */
+.morph-btn.is-ok > .morph-spin::before { animation: none; background: none; }
+.morph-btn.is-ok > .morph-spin::after {
+  content: ""; width: 7px; height: 12px; margin-top: -3px;
+  border: solid var(--morph-ink); border-width: 0 3px 3px 0; border-radius: 1px;
+  rotate: 45deg; animation: morph-tick .42s var(--mo-spring) both;
+}
+.morph-btn.is-growing { animation: morph-grow .3s var(--mo-out) both; }
+@keyframes morph-shrink {
+  from { clip-path: inset(0 0 round 999px); }
+  to   { clip-path: inset(0 calc(50% - var(--morph-half, 23px)) round 999px); }
+}
+@keyframes morph-grow {
+  from { clip-path: inset(0 calc(50% - var(--morph-half, 23px)) round 999px); }
+  to   { clip-path: inset(0 0 round 999px); }
+}
+@keyframes morph-tick { from { scale: 0; opacity: 0; } 60% { scale: 1.35; opacity: 1; } to { scale: 1; } }
+
+/* ---------- Celebration, fly-to and landing ---------- */
+
+.fx-layer { position: fixed; inset: 0; z-index: 3000; pointer-events: none; overflow: hidden; }
+.fx-bit {
+  position: absolute; width: 9px; height: 9px; margin: -4.5px 0 0 -4.5px; border-radius: 2px;
+  box-shadow: 0 0 10px rgba(255, 255, 255, .15);
+}
+.fx-bit.is-dot { border-radius: 50%; width: 8px; height: 8px; }
+.fx-bit.is-strip { width: 4px; height: 13px; margin: -6.5px 0 0 -2px; }
+.fx-ring {
+  position: absolute; width: 64px; height: 64px; margin: -32px 0 0 -32px; border-radius: 50%;
+  border: 2px solid var(--hr-primary);
+  box-shadow: 0 0 26px var(--hr-primary-25), inset 0 0 18px var(--hr-primary-25);
+}
+.fx-fly {
+  position: fixed; z-index: 3000; pointer-events: none; overflow: hidden;
+  border-radius: var(--hr-radius-lg); background: var(--hr-bg-3);
+  box-shadow: 0 18px 44px rgba(0, 0, 0, .55), 0 0 0 2px var(--hr-primary), 0 0 30px var(--hr-primary-25);
+}
+.fx-fly img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.fx-land {
+  position: fixed; z-index: 3000; pointer-events: none; border-radius: var(--hr-radius-pill);
+  border: 2px solid var(--hr-primary); box-shadow: 0 0 22px var(--hr-primary-25);
+}
+
+/* ---------- Labour illusion: the checks, ticking off ---------- */
+
+.fx-steps { list-style: none; margin: 0 auto; padding: 0; display: grid; gap: 12px; max-width: 360px; text-align: left; }
+.fx-step {
+  display: flex; align-items: center; gap: 12px;
+  font: 700 14px/1.35 var(--hr-sans); color: var(--hr-fg-2);
+  animation: fx-step-in .32s var(--mo-out) both;
+}
+.fx-step.is-done { color: var(--hr-fg-1); }
+.fx-step-ico { position: relative; flex: none; width: 20px; height: 20px; border-radius: 50%; }
+.fx-step.is-doing .fx-step-ico {
+  background: conic-gradient(from 0deg, transparent 0 20%, var(--hr-primary) 85%, transparent 86%);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2.5px));
+          mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2.5px));
+  animation: spin .8s linear infinite;
+}
+.fx-step.is-done .fx-step-ico { background: var(--hr-primary); box-shadow: 0 0 14px var(--hr-primary-25); animation: morph-tick .4s var(--mo-spring) both; }
+.fx-step.is-done .fx-step-ico::after {
+  content: ""; position: absolute; left: 7px; top: 3.5px; width: 5px; height: 9px;
+  border: solid var(--hr-on-primary); border-width: 0 2.5px 2.5px 0; rotate: 45deg;
+}
+@keyframes fx-step-in { from { opacity: 0; translate: 0 8px; } }
+
+/* ---------- Carousels: lock on a whole card ---------- */
+
+/* A flicked row of cards always comes to rest on a card edge, never between two. */
+.g2-road, .trade-mine-row, .poll-refs-track, .trade-chart-stats, .wt-nav.is-mkt {
+  scroll-snap-type: x mandatory; overscroll-behavior-x: contain;
+}
+.g2-road > *, .trade-mine-row > *, .trade-chart-stats > * { scroll-snap-align: start; }
+@media (hover: hover) and (pointer: fine) {
+  [data-carousel] { cursor: grab; }
+}
+/* While a mouse drags it, the row follows the hand exactly; snapping comes back on
+   release and lands it. */
+[data-carousel].is-dragging {
+  scroll-snap-type: none !important; scroll-behavior: auto !important;
+  cursor: grabbing; user-select: none;
+}
+[data-carousel].is-dragging * { pointer-events: none; }
+
+/* ---------- Sheets on phones: drag them, flick them shut ---------- */
+
+@media (max-width: 620px) {
+  /* The token detail opens as a sheet from the bottom edge, in reach of the thumb. */
+  .trade-modal { place-items: end center; padding: 0; }
+  .trade-modal-card {
+    width: 100%; max-height: 92dvh;
+    border-radius: var(--hr-radius-2xl) var(--hr-radius-2xl) 0 0; border-bottom: 0;
+    animation: sheet-up .38s var(--mo-out) both;
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  /* Dialogs (archive and trait quick-looks, poll references) do the same. */
+  .col-modal[open], .ctr-modal[open] { padding: 0; align-items: flex-end; overflow: hidden; }
+  .col-modal[open] > *, .ctr-modal[open] > * {
+    margin: auto 0 0; width: 100%; max-height: 92dvh; overflow-y: auto; overscroll-behavior: contain;
+    border-radius: var(--hr-radius-2xl) var(--hr-radius-2xl) 0 0;
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  /* The grab handle: says "this moves" before anyone tries. */
+  .trade-modal-card::before, .col-modal[open] > *::before, .ctr-modal[open] > *::before {
+    content: ""; position: absolute; z-index: 5; left: 50%; top: 7px;
+    width: 40px; height: 5px; margin-left: -20px; border-radius: 3px;
+    background: rgba(255, 255, 255, .34); box-shadow: 0 1px 4px rgba(0, 0, 0, .4); pointer-events: none;
+  }
+  .trade-modal-card.is-dragging, .col-modal.is-dragging, .ctr-modal.is-dragging { transition: none; }
+}
+@keyframes sheet-up { from { translate: 0 100%; } }
+
+/* ---------- Fitts's law: targets big enough, where the thumb is ---------- */
+
+/* On touch, nothing you tap is smaller than about 44px. Where a bigger button would break
+   the line it sits in (the inline copy and switch icons), the picture keeps its size and an
+   invisible margin around it takes the tap. */
+@media (pointer: coarse) {
+  .trade-modal-close { width: 44px; height: 44px; font-size: 24px; }
+  .col-insp-x, .ctr-insp-x { width: 44px; height: 44px; top: 8px; right: 8px; font-size: 15px; }
+  .srch-pal-x { width: 40px; height: 40px; }
+  .perx-stepbtn { width: 44px; height: 44px; }
+  .perx-count { height: 44px; }
+  .guide-subnav [data-subtab] { min-height: 44px; }
+  .trade-chart-range, .act-kind, .col-chip { min-height: 40px; }
+  .trade-copy, .trade-switch { position: relative; }
+  .trade-copy::after, .trade-switch::after { content: ""; position: absolute; inset: -10px; }
+}
+
+/* ---------- Von Restorff: the one that matters looks different ---------- */
+
+/* One standout per view: a banana ring that breathes, a chip that names why. Used for the
+   leading poll option, the floor listing, the recommended route. */
+.is-standout {
+  position: relative; isolation: isolate;
+  box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--hr-banana) 70%, transparent),
+              0 0 28px color-mix(in srgb, var(--hr-banana) 22%, transparent) !important;
+}
+.is-standout::after {
+  content: ""; position: absolute; inset: -1px; border-radius: inherit; pointer-events: none; z-index: 2;
+  box-shadow: 0 0 0 1.5px var(--hr-banana);
+  animation: standout-breathe 2.6s ease-in-out infinite;
+}
+@keyframes standout-breathe { 0%, 100% { opacity: .25; } 50% { opacity: .9; } }
+.standout-chip {
+  position: absolute; z-index: 3; top: 8px; left: 8px;
+  padding: 4px 8px; border-radius: var(--hr-radius-pill);
+  font: 900 9.5px/1 var(--hr-sans); letter-spacing: var(--hr-tracking-caps); text-transform: uppercase;
+  color: var(--hr-on-primary); background: var(--hr-banana);
+  box-shadow: 0 4px 14px color-mix(in srgb, var(--hr-banana) 35%, transparent);
+}
+
+/* ---------- Anticipation: arrows wind up before they go ---------- */
+
+.cta-arrow, .ico-arrowRight, .ico-chevronRight { display: inline-block; }
+:is(button, a):hover .cta-arrow,
+:is(button, a):hover > .ico-arrowRight,
+:is(button, a):hover > span > .ico-arrowRight {
+  animation: arrow-go .55s var(--mo-out);
+}
+:is(button, a):hover .cta-arrow.is-down { animation-name: arrow-go-down; }
+@keyframes arrow-go {
+  0%   { translate: 0 0; }
+  30%  { translate: -4px 0; }    /* wind up */
+  65%  { translate: 5px 0; }     /* go */
+  100% { translate: 0 0; }
+}
+@keyframes arrow-go-down {
+  0%   { translate: 0 0; }
+  30%  { translate: 0 -4px; }
+  65%  { translate: 0 5px; }
+  100% { translate: 0 0; }
+}
+
+/* ---------- Pressed state that reads instantly ---------- */
+
+/* Buttons get their squash from motion.js (individual `scale`, so it composes with any
+   transform they already have). Here: no tap flash, and no 300ms wait on old mobile
+   browsers, so the first frame of feedback lands with the finger. */
+button, [role="button"], [role="tab"], summary, a { -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+
+/* ---------- Marketplace hooks ---------- */
+
+/* The detail sheet played its entrance already (or a shared transition played it): a
+   repaint while it's open must not play it again. */
+.trade-modal-card.is-settled { animation: none; }
+
+/* The lowest price on screen, said in words beside the figure (Von Restorff, above). */
+.trade-tile.is-standout { border-color: color-mix(in srgb, var(--hr-banana) 45%, transparent); }
+.trade-tile-lowest {
+  align-self: flex-start; margin-top: 5px; padding: 3px 8px; border-radius: var(--hr-radius-pill);
+  font: 900 9.5px/1.1 var(--hr-sans); letter-spacing: var(--hr-tracking-caps); text-transform: uppercase;
+  color: var(--hr-on-primary); background: var(--hr-banana);
+  box-shadow: 0 3px 12px color-mix(in srgb, var(--hr-banana) 30%, transparent);
+}
+
+/* ---------- Skeleton layouts for the Council, Polls, Announcements, Codex, Profile ---------- */
+
+.skp .sk-shapes { display: grid; gap: 14px; }
+.skp-card {
+  display: grid; gap: 12px; padding: 22px;
+  border: 1px solid var(--hr-line); border-radius: var(--hr-radius-2xl);
+  background: linear-gradient(180deg, rgba(40, 39, 45, .45), rgba(20, 19, 23, .55));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .04);
+}
+.skp-row { display: flex; align-items: center; gap: 12px; }
+.skp-row.is-option { padding: 12px 14px; border: 1px solid var(--hr-line); border-radius: var(--hr-radius-lg); }
+.skp-row.is-scale { justify-content: space-between; gap: 8px; }
+.skp-col { flex: 1 1 auto; min-width: 0; display: grid; gap: 8px; }
+.skp-sub { display: grid; gap: 10px; padding-top: 6px; }
+.skp-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.skp-stat { display: grid; justify-items: center; gap: 8px; padding: 14px 8px; border: 1px solid var(--hr-line); border-radius: var(--hr-radius-lg); }
+.skp-field { display: grid; gap: 8px; }
+.skp-cta { justify-self: end; }
+.skp-media { aspect-ratio: 16 / 9; border-radius: var(--hr-radius-lg); }
+.skp-entity { display: grid; grid-template-columns: minmax(0, 220px) minmax(0, 1fr); gap: 20px; align-items: start; }
+.skp-art { border-radius: var(--hr-radius-xl); }
+.skp-banner { border-radius: var(--hr-radius-xl); }
+.skp-avatar { margin-top: -40px; border: 3px solid var(--hr-bg-1); }
+.skp-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 10px; }
+.skp-tile { border-radius: var(--hr-radius-lg); }
+.skp.is-compact .sk-shapes { gap: 8px; }
+.skp.is-compact .sk-caption { margin-bottom: 8px; font-size: 11.5px; }
+.ctr-sales.is-loading { display: block; min-height: 0; }
+.cdx-loading { display: block; min-height: 260px; }
+@media (max-width: 620px) {
+  .skp-card { padding: 16px; }
+  .skp-entity { grid-template-columns: 1fr; }
+  .skp-entity .skp-art { max-width: 220px; }
+}
+
+/* ---------- The sign-in checks (labour illusion) ---------- */
+
+.apply-work { text-align: center; }
+.apply-work .apply-gate-h { margin-bottom: 18px; }
+.apply-work-steps { display: grid; justify-items: center; min-height: 104px; }
+
+/* ---------- Menus grow out of what opened them ---------- */
+
+@media (min-width: 1151px) {
+  .nav-dropdown {
+    transform-origin: 26px 0; transform: translateY(6px) scale(.94);
+    transition: opacity .18s ease, transform .3s var(--mo-spring), visibility .18s;
+  }
+  .nav-links > li:nth-last-child(-n+2) > .nav-dropdown, .lang-menu { transform-origin: calc(100% - 26px) 0; }
+  .nav-group:hover > .nav-dropdown,
+  .nav-group.is-open > .nav-dropdown { transform: translateY(0) scale(1); }
+  /* The items arrive just behind their card, one after another. */
+  .nav-group:hover > .nav-dropdown > *,
+  .nav-group.is-open > .nav-dropdown > * { animation: menu-item-in .26s var(--mo-out) both; }
+  .nav-dropdown > :nth-child(2) { animation-delay: 30ms !important; }
+  .nav-dropdown > :nth-child(3) { animation-delay: 60ms !important; }
+  .nav-dropdown > :nth-child(4) { animation-delay: 90ms !important; }
+  .nav-dropdown > :nth-child(n+5) { animation-delay: 110ms !important; }
+}
+@media (max-width: 1150px) {
+  /* The phone menu grows out of the burger that opened it. */
+  .nav-menu { transform-origin: calc(100% - 28px) 0; transform: translateY(-8px) scale(.96); }
+  .nav-menu.is-open { transform: translateY(0) scale(1); }
+}
+@keyframes menu-item-in { from { opacity: 0; translate: 0 -4px; } }
+
+/* ---------- Reduced motion: everything above stands still ---------- */
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*),
+  ::view-transition-image-pair(*) { animation: none !important; }
+  .morph-btn.is-busy, .morph-btn.is-growing { animation: none; clip-path: none; }
+  .morph-btn.is-busy > .morph-spin::before { animation: none; }
+  .morph-btn.is-busy > .morph-spin, .morph-btn.is-busy > :not(.morph-spin) { transition: none; }
+  .morph-btn.is-ok > .morph-spin::after { animation: none; }
+  .fx-step, .fx-step.is-doing .fx-step-ico, .fx-step.is-done .fx-step-ico { animation: none; }
+  .is-standout::after { animation: none; opacity: .7; }
+  .trade-modal-card { animation: none; }
+  .nav-group:hover > .nav-dropdown > *, .nav-group.is-open > .nav-dropdown > * { animation: none; }
+  .nav-dropdown, .nav-menu { transform: none !important; }
+  :is(button, a):hover .cta-arrow, :is(button, a):hover > .ico-arrowRight,
+  :is(button, a):hover > span > .ico-arrowRight { animation: none; }
+}

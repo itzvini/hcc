@@ -1,4 +1,5 @@
 import { t } from './i18n.js';
+import { skEntity } from './skeletons.js';
 import { slug, codexHref } from './entity-url.js';
 import { TERM_GROUPS, TERMS } from './glossary.js';
 import { linkPhrasesInHtml } from './glossary-link.js';
@@ -133,7 +134,7 @@ function itemTile(item) {
 }
 
 function loading() {
-  return `<div class="cdx-loading"><div class="apply-spinner"></div></div>`;
+  return `<div class="cdx-loading">${skEntity()}</div>`;
 }
 
 function missing(message) {

@@ -1,4 +1,5 @@
 import { t, getCurrentLang } from './i18n.js';
+import { skPolls } from './skeletons.js';
 import { DISCORD_SVG } from './apply.js';
 
 // Polls & Votes — official club-wide votes the Player Council sends to every
@@ -11,6 +12,10 @@ import { DISCORD_SVG } from './apply.js';
 // string is escaped before it's injected as HTML.
 
 const root = () => document.getElementById('polls-app');
+
+// The motion layer, bound late: if it never loads, voting works exactly as before.
+let mo = null;
+import('./motion.js').then(m => { mo = m; }, () => {});
 
 let data = null;     // /api/polls payload | { error } | null while loading
 let sel = {};        // pollId -> selected option id
@@ -212,8 +217,8 @@ function castControls(p) {
   const msg = pollMsg[p.id];
   return `
     <div class="ballot-cast-row">
-      <button class="appf-btn-primary ballot-cast ${isArmed ? 'is-armed' : ''}" type="button"
-        data-poll-cast="${esc(p.id)}" ${hasSel && !isBusy ? '' : 'disabled'}>${esc(label)}</button>
+      <button class="appf-btn-primary ballot-cast ${isArmed ? 'is-armed' : ''}${isBusy ? ' morph-btn is-busy' : ''}" type="button"
+        data-poll-cast="${esc(p.id)}" ${hasSel && !isBusy ? '' : 'disabled'}${isBusy ? ' aria-busy="true"' : ''}>${esc(label)}${isBusy ? '<span class="morph-spin" aria-hidden="true"></span>' : ''}</button>
       <span class="ballot-final-chip"><i aria-hidden="true"></i>${esc(t('polls.final'))}</span>
     </div>
     ${msg ? `<div class="ballot-msg is-${esc(msg.kind)}" role="alert">${esc(msg.text)}</div>` : ''}`;
@@ -376,6 +381,7 @@ function errorView() {
 
 // Count-up the turnout numbers (respects reduced-motion).
 function animateCounts(el) {
+  if (mo) { el.querySelectorAll('.poll-turnout-n[data-to]').forEach((node, i) => mo.rollTo(node, String(Number(node.dataset.to) || 0), `poll:${i}`)); return; }
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
   el.querySelectorAll('.poll-turnout-n[data-to]').forEach(node => {
     const to = Number(node.dataset.to) || 0;
@@ -410,6 +416,8 @@ async function castVote(pollId) {
     justCast[pollId] = out.receipt;
     delete sel[pollId];
     await loadPolls(false); // re-fetch so the voted state comes from the server
+    // Peak-end: the vote landing is the best moment on the page, so it looks like one.
+    requestAnimationFrame(() => mo?.celebrate(root()?.querySelector('.ballot-voted.is-fresh .ballot-voted-chip')));
     return;
   }
   if (res && res.status === 409) {
@@ -419,6 +427,7 @@ async function castVote(pollId) {
   }
   pollMsg[pollId] = { kind: 'error', text: out.error || t('polls.err') };
   render();
+  mo?.shake(root()?.querySelector(`[data-poll-cast="${CSS.escape(pollId)}"]`)?.closest('.poll-card')?.querySelector('.ballot-msg'));
 }
 
 function bind(el) {
@@ -488,7 +497,7 @@ export async function loadPolls(showSpinner = true) {
   if (!el) return;
   if (showSpinner) {
     el.setAttribute('aria-busy', 'true');
-    el.innerHTML = '<div class="apply-loading"><div class="apply-spinner"></div></div>';
+    el.innerHTML = skPolls();
   }
   try {
     const res = await fetch('/api/polls', { headers: { Accept: 'application/json' } });

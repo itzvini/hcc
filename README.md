@@ -1221,10 +1221,23 @@ Operational rules:
 
 ### Sanctions screening (required)
 
-[lib/sanctions.js](lib/sanctions.js) screens every destination against the OFAC SDN list via
-Chainalysis's free on-chain sanctions oracle, queried on Ethereum mainnet through
-`ETH_RPC_URL` (it isn't deployed on zkEVM; an address is the same address on both chains).
-No API key. It **fails closed** — a screen we can't complete refuses the payment.
+[lib/sanctions.js](lib/sanctions.js) screens every destination against OFAC's SDN list, using
+Treasury's own file (`SDN.XML` from the Sanctions List Service). The server downloads it
+every 6 hours, keeps every `0x` address in it (OFAC files EVM addresses under ETH, USDT,
+USDC, ARB, BSC and ETC, and an EVM address is the same key on zkEVM), and saves the result
+to Postgres (`sanctions_list`) so a deploy keeps it. A screen is a lookup: no member's
+address leaves the server, and there's no API key.
+
+It **fails closed**. With no list, or one Treasury hasn't confirmed in 72 hours, the grant is
+refused and `gas.screen_unavailable` says why (`list_missing` or `list_stale`). An address
+on the list we hold is refused however old that list is. Each change to the list writes
+`sanctions.list_updated` to `audit_log` with what was added and removed, and a failed
+download writes `sanctions.refresh_failed` once per outage. The boot log says which list is
+in force.
+
+Until December 2026 this asked Chainalysis's on-chain oracle. It stopped updating on
+2026-03-18 and passed 36 addresses OFAC listed after that, so we dropped it.
+
 `SANCTIONS_DENYLIST` is a manual comma-separated block list on top. `SANCTIONS_FAIL_OPEN=1`
 relaxes the fail-closed rule and is for local dev only.
 
@@ -1236,16 +1249,13 @@ Ship the code first, leave it dark, then:
    Worlds wallet to members worldwide. The amount ($0.003) doesn't change the analysis.
    Confirm the sanctions screen and the audit trail satisfy them, and ask whether any
    geo-restriction is wanted on top.
-2. **Pin `ETH_RPC_URL` to a provider you control.** The sanctions screen is only as
-   trustworthy as the node that answers it. The default is a public endpoint: it fails
-   closed if that's unreachable, but a compromised one could answer "not sanctioned".
-3. Generate a fresh key for a wallet that has never held anything else. Fund it with a
+2. Generate a fresh key for a wallet that has never held anything else. Fund it with a
    small float.
-4. Set `GAS_FAUCET_KEY`, then `GAS_FAUCET_ENABLED=1`, and confirm the boot log reports
-   `LIVE` with the float you expect.
-5. Confirm the market analytics ignore self-trades before launch. Free gas makes
+3. Set `GAS_FAUCET_KEY`, then `GAS_FAUCET_ENABLED=1`, and confirm the boot log reports
+   `LIVE` with the float you expect, then `[sanctions] OFAC list in force`.
+4. Confirm the market analytics ignore self-trades before launch. Free gas makes
    wash-trading cheaper, and the site publishes floor and volume figures.
-6. Watch `gas_grants` for the first day.
+5. Watch `gas_grants` for the first day.
 
 ### Environment
 

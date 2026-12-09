@@ -1,4 +1,5 @@
 import { t, getCurrentLang } from './i18n.js';
+import { skFeed } from './skeletons.js';
 import { DISCORD_SVG } from './apply.js';
 
 // Announcements — a read-only mirror of the official Creature Club Discord announcements
@@ -498,7 +499,7 @@ export async function loadAnnouncements(showSpinner = true) {
   if (!el) return;
   if (showSpinner) {
     el.setAttribute('aria-busy', 'true');
-    el.innerHTML = '<div class="apply-loading"><div class="apply-spinner"></div></div>';
+    el.innerHTML = skFeed();
   }
   try {
     const res = await fetch('/api/announcements', { headers: { Accept: 'application/json' } });

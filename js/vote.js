@@ -1,4 +1,5 @@
 import { t } from './i18n.js';
+import { skVote } from './skeletons.js';
 
 // Voting-advice matcher (a Wahl-O-Mat-style VAA). A signed-in, voting-eligible holder
 // sets where they stand on the 9 propositions and sees which candidates align with
@@ -13,6 +14,10 @@ import { t } from './i18n.js';
 //   • The voter's ballot is POSTed to compute the match but is never stored or logged.
 //   • Answers are saved in localStorage on this device ("save it"); "Clear" wipes them.
 //   • Works while voting is closed — advisory only, casts no vote.
+
+// The motion layer, bound late: if it never loads, this page works exactly as before.
+let mo = null;
+import('./motion.js').then(m => { mo = m; }, () => {});
 
 const root = () => document.getElementById('vote-app');
 const STORE = 'hcc-vote-advice'; // localStorage key — { positions: { [propId]: stance 1-5 } }
@@ -109,7 +114,7 @@ function quizBody(d) {
     <div class="vote-props">${rows}</div>
     <div class="vote-actions">
       <button class="apply-btn-ghost" type="button" id="vote-clear">${esc(t('vote.clear'))}</button>
-      <button class="appf-btn-primary" type="button" id="vote-go">${esc(d.votingOpen ? t('vote.see.unlock') : t('vote.see'))} <span aria-hidden="true">→</span></button>
+      <button class="appf-btn-primary" type="button" id="vote-go">${esc(d.votingOpen ? t('vote.see.unlock') : t('vote.see'))} <span class="cta-arrow" aria-hidden="true">→</span></button>
     </div>
     <div class="vote-msg" id="vote-msg" role="status" hidden></div>`;
 }
@@ -337,6 +342,7 @@ function errorView() {
 
 // Count-up the match percentages (respects reduced-motion).
 function animateCounts(scope) {
+  if (mo) { scope.querySelectorAll('.vote-score-n[data-to]').forEach((node, i) => mo.rollTo(node, String(Number(node.dataset.to) || 0), `vote:${i}`)); return; }
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
   scope.querySelectorAll('.vote-score-n[data-to]').forEach(node => {
     const to = Number(node.dataset.to) || 0;
@@ -472,7 +478,7 @@ export async function loadVote() {
   const el = root();
   if (!el) return;
   el.setAttribute('aria-busy', 'true');
-  el.innerHTML = '<div class="apply-loading"><div class="apply-spinner"></div></div>';
+  el.innerHTML = skVote();
   try {
     const res = await fetch('/api/vote', { headers: { Accept: 'application/json' } });
     data = res.ok ? await res.json() : { error: true, status: res.status };

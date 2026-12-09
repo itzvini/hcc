@@ -39,6 +39,33 @@ const t = key => (i18n ? i18n.t(key) : key);
 const setLanguage = lang => i18nReady.then(() => i18n && i18n.setLanguage(lang));
 const initI18n = () => i18nReady.then(() => (i18n ? i18n.initI18n() : null));
 
+// The motion layer (js/motion.js): page transitions, button feedback, sheets, rolling
+// numbers. A live binding like i18n, because a nav click asks it synchronously whether to
+// animate. Until it lands, or if it never does, every change simply happens at once: the
+// first route on a cold load paints without a transition, which is what a page load is.
+let motion = null;
+const motionReady = import('./motion.js')
+  .then(mod => {
+    motion = mod;
+    mod.initMotion();
+    // The phone menu drops from under the bar: flick it back up and it's gone, however
+    // little it moved. It hides at once rather than fading, so it can't slide back into
+    // view on its way out.
+    const menu = document.getElementById('nav-menu');
+    mod.sheet(menu, {
+      dir: 'up',
+      enabled: () => menu.classList.contains('is-open'),
+      onClose: () => {
+        menu.style.transition = 'none';
+        setDrawer(false);
+        requestAnimationFrame(() => requestAnimationFrame(() => { menu.style.transition = ''; }));
+      },
+    });
+  })
+  .catch(error => console.error('[app] motion.js did not load — the site works, it just doesn\'t move.', error))
+  .then(() => motion);
+const withMorph = (update, opts) => (motion ? motion.morph(update, opts) : update());
+
 const { loadHoldersChart, rerenderHolders } = lazy('./holders.js');
 const { loadMarketChart, rerenderMarket } = lazy('./market.js');
 const { loadChangelog, rerenderChangelog } = lazy('./changelog.js');
@@ -304,10 +331,77 @@ function scrollPageTop() {
   window.scrollTo({ top, behavior: 'instant' });
 }
 
-tabButtons.forEach(btn => btn.addEventListener('click', () => {
-  selectTab(btn.dataset.tab);
-  scrollPageTop();
-}));
+// --- Moving between pages -------------------------------------------------------------
+//
+// A page switch is one transition (js/motion.js morph): the old page steps aside toward
+// where you came from, the new one arrives from where you're going, and the nav's mint
+// pill travels from the page you left to the one you picked. Direction is the nav's own
+// order, left to right, so the site keeps one geography.
+
+const TAB_ORDER = [...document.querySelectorAll('.page-tabs [data-tab]')].map(b => b.dataset.tab);
+const tabRank = name => { const i = TAB_ORDER.indexOf(name); return i < 0 ? TAB_ORDER.length : i; };
+
+// The pill to fly: the active page's own pill when it's on screen, else the trigger of the
+// drop-down that holds it. Nothing on the phone layout, where the menu is a closed sheet.
+function navPill() {
+  if (navToggle && getComputedStyle(navToggle).display !== 'none') return null;
+  const link = document.querySelector('.nav-links > li > .nav-link.is-active');
+  return link || document.querySelector('.nav-trigger.is-current');
+}
+
+// The first screen of the page you arrive on rises in, section by section. Only what's on
+// screen: a section below the fold has nothing to show yet.
+function enterPage(name) {
+  const panel = document.getElementById(`panel-${name}`);
+  if (!panel || !motion) return;
+  const firstScreen = [...panel.querySelectorAll(':scope > section, :scope > nav, :scope > div, :scope > .wrap > *')]
+    .filter(el => { const r = el.getBoundingClientRect(); return r.height && r.top < innerHeight && r.bottom > 0; })
+    .slice(0, 7);
+  motion.stagger(firstScreen, { step: 50, distance: 14 });
+}
+
+function goTab(name, { dir } = {}) {
+  const from = document.body.dataset.tab;
+  if (from === name || !motion) {
+    selectTab(name);
+    scrollPageTop();
+    return;
+  }
+  withMorph(() => {
+    selectTab(name);
+    scrollPageTop();
+    enterPage(name);
+  }, {
+    kind: 'page',
+    dir: dir || (tabRank(name) >= tabRank(from) ? 'forward' : 'back'),
+    share: [[navPill(), 'nav-pill']],
+    to: () => [[navPill(), 'nav-pill']],
+  });
+}
+
+tabButtons.forEach(btn => btn.addEventListener('click', () => goTab(btn.dataset.tab)));
+
+// Doherty threshold: answer inside 400ms. A page's data starts loading the moment you
+// show you want it (a hover that rests, a finger landing on the button), not when the
+// click finally fires, so most pages arrive already filled. Only pages whose loaders are
+// happy to paint into a hidden panel: the charts (Data) need a visible canvas, and the
+// marketplace writes the address bar as it boots.
+const WARM = {
+  announcements: () => { if (!announcementsLoaded) { announcementsLoaded = true; loadAnnouncements(); } },
+  changelog: () => { if (!changelogLoaded) { changelogLoaded = true; loadChangelog(); } },
+  council: () => { if (!councilLoaded) { councilLoaded = true; loadApply(); loadElection(); loadBallot(); loadVote(); } },
+  polls: () => { if (!pollsLoaded) { pollsLoaded = true; loadPolls(); } },
+  roadmap: () => { if (!roadmapLoaded) { roadmapLoaded = true; loadGen2(); } },
+};
+tabButtons.forEach(btn => {
+  const warm = WARM[btn.dataset.tab];
+  if (!warm) return;
+  let dwell = 0;
+  btn.addEventListener('pointerenter', () => { dwell = setTimeout(warm, 90); });
+  btn.addEventListener('pointerleave', () => clearTimeout(dwell));
+  btn.addEventListener('touchstart', warm, { passive: true, once: true });
+  btn.addEventListener('focus', warm, { once: true });
+});
 
 // Holders now lives as the "Holders" sub-tab of the Data (market) page. Load its
 // charts the first time that sub-tab is shown — the canvases must be visible to size.
@@ -341,8 +435,7 @@ document.querySelectorAll('[data-goto]').forEach(el => {
       if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
       e.preventDefault();
     }
-    selectTab(el.dataset.goto);
-    scrollPageTop();
+    goTab(el.dataset.goto);
   });
 });
 
@@ -366,7 +459,22 @@ function selectSubTab(scope, name) {
 function jumpSubTab(el, name) {
   const scope = el.closest('.tab-panel');
   if (!scope) return;
-  selectSubTab(scope, name);
+  // The section's pill travels to the one you picked, and the section slides in from that
+  // side, the same move a page makes, shorter.
+  const tabs = [...scope.querySelectorAll('[data-subtab]')];
+  const pill = () => scope.querySelector('[data-subtab].is-active');
+  const before = tabs.indexOf(pill());
+  const after = tabs.findIndex(b => b.dataset.subtab === name);
+  withMorph(() => {
+    selectSubTab(scope, name);
+    const shown = scope.querySelector(`[data-subpanel="${name}"]`);
+    if (shown && motion) motion.stagger([...shown.children].slice(0, 5), { step: 45, distance: 12 });
+  }, {
+    kind: 'sub',
+    dir: after >= 0 && before >= 0 && after < before ? 'back' : 'forward',
+    share: [[pill(), 'sub-pill']],
+    to: () => [[pill(), 'sub-pill']],
+  });
   history.replaceState(null, '', urlFor(scope.id.replace(/^panel-/, ''), name));
   scope.querySelector('.subnav-top')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
@@ -438,16 +546,21 @@ function initStepper(nav) {
     linkGlossaryTerms(panels.find(p => Number(p.dataset.wtPanel) === n) || scope);
   }
 
-  tabs.forEach(t => t.addEventListener('click', () => show(Number(t.dataset.wt), { scroll: true, updateUrl: true })));
-  prevBtn?.addEventListener('click', () => show(current - 1, { scroll: true, updateUrl: true }));
-  nextBtn?.addEventListener('click', () => show(current + 1, { scroll: true, updateUrl: true }));
+  // A step change slides the way you're going: forward from the right, back from the left.
+  const step = n => {
+    if (n === current || n < 1 || n > total) return show(n, { scroll: true, updateUrl: true });
+    withMorph(() => show(n, { scroll: true, updateUrl: true }), { kind: 'sub', dir: n > current ? 'forward' : 'back' });
+  };
+  tabs.forEach(t => t.addEventListener('click', () => step(Number(t.dataset.wt))));
+  prevBtn?.addEventListener('click', () => step(current - 1));
+  nextBtn?.addEventListener('click', () => step(current + 1));
   // Per-card footer nav — only the visible panel's buttons are clickable, so stepping
   // from `current` always lands on the neighbouring card. (The last card's forward
   // button uses data-goto instead, handled by the tab-jump wiring.)
   scope.querySelectorAll('[data-wt-cta]').forEach(btn =>
-    btn.addEventListener('click', () => show(current + 1, { scroll: true, updateUrl: true })));
+    btn.addEventListener('click', () => step(current + 1)));
   scope.querySelectorAll('[data-wt-cta-prev]').forEach(btn =>
-    btn.addEventListener('click', () => show(current - 1, { scroll: true, updateUrl: true })));
+    btn.addEventListener('click', () => step(current - 1)));
   nav.addEventListener('keydown', e => {
     if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
     e.preventDefault();
@@ -684,8 +797,11 @@ function route(pathname) {
   if (tab === 'guides' && sub === 'marketplace' && segs[2] === 'phone') openPhoneGuide();
 }
 
-// Back/forward navigation
-window.addEventListener('popstate', () => route(location.pathname));
+// Back/forward navigation. Back is a page change like any other, played in reverse.
+window.addEventListener('popstate', () => {
+  const from = document.body.dataset.tab;
+  withMorph(() => route(location.pathname), { kind: from ? 'page' : 'view', dir: 'back' });
+});
 
 // Codex links are written into HTML by several modules, so they're caught here once
 // rather than wired up per render. They stay real <a href> elements: crawlable, and a
@@ -727,8 +843,14 @@ document.addEventListener('click', event => {
   document.querySelectorAll('dialog[open]').forEach(d => d.close());
   if (document.body.classList.contains('trade-modal-open')) closeTradeModal();
   history.pushState(null, '', link.getAttribute('href'));
-  route(location.pathname);
-  scrollPageTop();
+  // A link that stays on its page (a codex entry, a marketplace view) is a sub-page move;
+  // one that crosses to another page is a page move.
+  const fromTab = document.body.dataset.tab;
+  const toTab = segs[0] === 'announcements' ? 'announcements' : segs[0];
+  withMorph(() => { route(location.pathname); scrollPageTop(); }, {
+    kind: fromTab === toTab ? 'sub' : 'page',
+    dir: tabRank(toTab) >= tabRank(fromTab) ? 'forward' : 'back',
+  });
 });
 
 // The header search, wired now so it answers "/" and Ctrl/Cmd-K on a cold page. Its
@@ -739,8 +861,7 @@ function gotoSearchResult(href) {
   document.querySelectorAll('dialog[open]').forEach(d => d.close());
   if (document.body.classList.contains('trade-modal-open')) closeTradeModal();
   if (href !== location.pathname + location.search) history.pushState(null, '', href);
-  route(href.split('?')[0]);
-  scrollPageTop();
+  withMorph(() => { route(href.split('?')[0]); scrollPageTop(); }, { kind: 'page', dir: 'forward' });
 }
 initSearchPalette(gotoSearchResult);
 
@@ -823,6 +944,16 @@ const g2MotionOK = !window.matchMedia('(prefers-reduced-motion: reduce)').matche
 function g2CountUp(el) {
   const target = parseInt(el.dataset.countup, 10);
   if (!Number.isFinite(target)) return;
+  // Rolling numbers: every digit rolls up from zero, right to left, like a counter
+  // switching on. The grouped form is what lands (see below for why).
+  // On a cold load the observer can fire a few milliseconds before the motion layer has
+  // arrived, so it waits for it; if the layer never comes, the old count-up runs.
+  if (!motion && !el.dataset.waited) {
+    el.dataset.waited = '1';
+    motionReady.then(() => g2CountUp(el));
+    return;
+  }
+  if (motion) { motion.rollIn(el, target.toLocaleString(document.documentElement.lang || 'en')); return; }
   const dur = 900;
   let t0 = null;
   function frame(ts) {

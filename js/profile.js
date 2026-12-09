@@ -1,4 +1,5 @@
 import { t } from './i18n.js';
+import { skProfile } from './skeletons.js';
 
 // Public holder profile — the opt-in collection showcase, rendered INSIDE the
 // marketplace (js/marketplace.js owns the #profile-app container and calls
@@ -17,6 +18,10 @@ import { t } from './i18n.js';
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+// The motion layer, bound late: if it never loads, this page works exactly as before.
+let mo = null;
+import('./motion.js').then(m => { mo = m; }, () => {});
 
 const root = () => document.getElementById('profile-app');
 
@@ -498,7 +503,7 @@ function render() {
   if (!el) return;
   el.setAttribute('aria-busy', String(identityLoading));
   if (identityLoading) {
-    el.innerHTML = `<div class="apply-loading"><div class="apply-spinner"></div></div>`;
+    el.innerHTML = skProfile();
     return;
   }
   if (!data || data === 'notfound') {
@@ -584,6 +589,7 @@ function setFltSheet(open) {
 // Count-up on the hero stats — skipped under reduced motion (values render directly).
 function animateCounts(scopeEl) {
   const els = scopeEl.querySelectorAll('[data-hp-count]');
+  if (mo) { els.forEach((el, i) => mo.rollTo(el, (parseInt(el.dataset.hpCount, 10) || 0).toLocaleString(), `hp:${slug}:${i}`)); return; }
   const motionOK = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   els.forEach(el => {
     const target = parseInt(el.dataset.hpCount, 10) || 0;

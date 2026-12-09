@@ -7,6 +7,10 @@ const RATES = { epic: 25, legendary: 75, land: 25, pland: 75 };
 const MAX = 999;
 const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 
+// The motion layer, bound late: without it the totals count up as they always did.
+let mo = null;
+import('./motion.js').then(m => { mo = m; }, () => {});
+
 const counts = { epic: 1, legendary: 0, land: 0, pland: 0 };
 let dayEl, weekEl, monthEl, liveEl;
 let shownDay = 0; // last rendered daily total, so changes animate from it
@@ -18,11 +22,20 @@ const dailyTotal = () =>
 
 function setTotals(animate) {
   const day = dailyTotal();
-  weekEl.textContent  = fmt(day * 7);
-  monthEl.textContent = fmt(day * 30);
-  // One announcement per change — the rAF ticker below would spam readers.
+  // One announcement per change — the rolling digits would spam readers.
   liveEl.textContent = `${fmt(day)} ${t('coins.calc.day')}`;
   cancelAnimationFrame(rafId);
+  // Rolling numbers: each total rolls only the digits that changed, up for more, down for less.
+  if (animate && mo) {
+    shownDay = day;
+    mo.roll(dayEl, fmt(day));
+    mo.roll(weekEl, fmt(day * 7), { stagger: 28 });
+    mo.roll(monthEl, fmt(day * 30), { stagger: 28 });
+    return;
+  }
+  [weekEl, monthEl, dayEl].forEach(el => delete el.dataset.rollText);
+  weekEl.textContent  = fmt(day * 7);
+  monthEl.textContent = fmt(day * 30);
   if (!animate || reduceMotion.matches || day === shownDay) {
     shownDay = day;
     dayEl.textContent = fmt(day);
