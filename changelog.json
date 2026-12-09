@@ -1,6 +1,196 @@
 {
   "club": [
     {
+      "date": "December 7, 2026",
+      "title": "The first Council term ends",
+      "body": "Term one of the Player Council ends January 3. It pushed for the holder vote on Gen 2's release order, built the Down Below story, shortlisted the Halloween themes and fixed the Collections history. In term two the Council advises and Pocket Worlds makes the final call. Applications for the second election run December 10 to 15, voting runs December 16 to 19, and term two starts January 4.",
+      "tag": "council",
+      "i18n": {
+        "pt": {
+          "date": "7 de dez. de 2026",
+          "title": "O primeiro mandato do Conselho termina",
+          "body": "O primeiro mandato do Player Council termina em 3 de janeiro. Ele insistiu na votação dos holders sobre a ordem de lançamento da Gen 2, criou a história de Down Below, escolheu os finalistas dos temas de Halloween e corrigiu o histórico das Collections. No segundo mandato, o Conselho aconselha e a Pocket Worlds dá a palavra final. As inscrições para a segunda eleição vão de 10 a 15 de dezembro, a votação de 16 a 19 de dezembro, e o segundo mandato começa em 4 de janeiro."
+        },
+        "es": {
+          "date": "7 dic. 2026",
+          "title": "Termina el primer mandato del Consejo",
+          "body": "El primer mandato del Player Council termina el 3 de enero. Impulsó la votación de los holders sobre el orden de lanzamiento de Gen 2, construyó la historia de Down Below, eligió los finalistas de los temas de Halloween y corrigió la historia de Collections. En el segundo mandato, el Consejo asesora y Pocket Worlds toma la decisión final. Las candidaturas para la segunda elección van del 10 al 15 de diciembre, la votación del 16 al 19 de diciembre, y el segundo mandato empieza el 4 de enero."
+        },
+        "fr": {
+          "date": "7 déc. 2026",
+          "title": "Le premier mandat du Conseil s'achève",
+          "body": "Le premier mandat du Player Council se termine le 3 janvier. Il a obtenu le vote des holders sur l'ordre de sortie de Gen 2, construit l'histoire de Down Below, présélectionné les thèmes d'Halloween et corrigé l'historique des Collections. Pendant le deuxième mandat, le Conseil conseille et Pocket Worlds a le dernier mot. Les candidatures pour la deuxième élection sont ouvertes du 10 au 15 décembre, le vote a lieu du 16 au 19 décembre, et le deuxième mandat commence le 4 janvier."
+        },
+        "de": {
+          "date": "7. Dezember 2026",
+          "title": "Die erste Amtszeit des Rats endet",
+          "body": "Die erste Amtszeit des Player Council endet am 3. Januar. Er hat die Holder-Abstimmung über die Release-Reihenfolge von Gen 2 durchgesetzt, die Geschichte von Down Below gebaut, die Halloween-Themen vorausgewählt und die Geschichte der Collections korrigiert. In der zweiten Amtszeit berät der Rat, und Pocket Worlds trifft die letzte Entscheidung. Bewerbungen für die zweite Wahl laufen vom 10. bis 15. Dezember, die Abstimmung vom 16. bis 19. Dezember, und die zweite Amtszeit beginnt am 4. Januar."
+        },
+        "ru": {
+          "date": "7 декабря 2026",
+          "title": "Первый срок совета подходит к концу",
+          "body": "Первый срок Player Council заканчивается 3 января. Совет добился голосования холдеров о порядке выпуска Gen 2, придумал историю Down Below, отобрал темы для Хэллоуина и исправил историю в Collections. Во втором сроке совет советует, а последнее слово остаётся за Pocket Worlds. Заявки на вторые выборы принимаются с 10 по 15 декабря, голосование идёт с 16 по 19 декабря, а второй срок начинается 4 января."
+        },
+        "tr": {
+          "date": "7 Aralık 2026",
+          "title": "Konseyin ilk dönemi sona eriyor",
+          "body": "Player Council'in ilk dönemi 3 Ocak'ta bitiyor. Konsey, Gen 2'nin çıkış sırasının holder oylamasıyla belirlenmesini sağladı, Down Below'un hikâyesini kurdu, Cadılar Bayramı temalarının kısa listesini çıkardı ve Collections geçmişini düzeltti. İkinci dönemde Konsey tavsiye veriyor, son kararı Pocket Worlds veriyor. İkinci seçim için başvurular 10-15 Aralık, oylama 16-19 Aralık arasında, ikinci dönem de 4 Ocak'ta başlıyor."
+        }
+      }
+    },
+    {
+      "date": "December 5, 2026",
+      "title": "A second artist joins the club",
+      "body": "Gen 2 update #13: no new pet art this month while the artist was on a break. A second artist joins in mid December and starts work in January, after two weeks of training. Then one artist can work on Gen 2 full time while the other makes the monthly releases, and the team expects to finish the Gen 2 pets by the end of March at the latest.",
+      "tag": "announcement",
+      "i18n": {
+        "pt": {
+          "date": "5 de dez. de 2026",
+          "title": "Um segundo artista chega ao clube",
+          "body": "Atualização #13 da Gen 2: nenhuma arte nova de pets neste mês, enquanto o artista estava de folga. Um segundo artista chega em meados de dezembro e começa a produzir em janeiro, depois de duas semanas de treinamento. Aí um artista pode trabalhar na Gen 2 em tempo integral enquanto o outro faz os lançamentos mensais, e o time espera terminar os pets da Gen 2 até o fim de março, no máximo."
+        },
+        "es": {
+          "date": "5 dic. 2026",
+          "title": "Llega un segundo artista al club",
+          "body": "Actualización de Gen 2 #13: no hubo arte nuevo de mascotas este mes mientras el artista estaba de descanso. Un segundo artista llega a mediados de diciembre y empieza a producir en enero, tras dos semanas de formación. Así, un artista podrá trabajar en Gen 2 a tiempo completo mientras el otro hace los lanzamientos mensuales, y el equipo espera terminar las mascotas de Gen 2 a finales de marzo como muy tarde."
+        },
+        "fr": {
+          "date": "5 déc. 2026",
+          "title": "Un deuxième artiste rejoint le club",
+          "body": "Mise à jour Gen 2 n° 13 : pas de nouvel art de pets ce mois-ci, l'artiste était en congé. Un deuxième artiste arrive mi-décembre et commence la production en janvier, après deux semaines de formation. Un artiste pourra alors travailler à plein temps sur Gen 2 pendant que l'autre s'occupe des sorties mensuelles, et l'équipe compte terminer les pets Gen 2 d'ici fin mars au plus tard."
+        },
+        "de": {
+          "date": "5. Dezember 2026",
+          "title": "Ein zweiter Artist kommt in den Club",
+          "body": "Update Nr. 13 zu Gen 2: Diesen Monat gab es keine neue Pet-Art, weil der Artist im Urlaub war. Ein zweiter Artist kommt Mitte Dezember und startet nach zwei Wochen Training im Januar mit der Produktion. Dann kann ein Artist Vollzeit an Gen 2 arbeiten, während der andere die monatlichen Releases macht, und das Team will die Gen-2-Pets spätestens Ende März fertig haben."
+        },
+        "ru": {
+          "date": "5 декабря 2026",
+          "title": "В клуб приходит второй художник",
+          "body": "Обновление Gen 2 №13: в этом месяце нового арта питомцев не было, пока художник был в отпуске. Второй художник приходит в середине декабря и после двух недель обучения начнёт работу в январе. Тогда один художник сможет полностью заниматься Gen 2, а другой делать ежемесячные релизы, и команда рассчитывает закончить питомцев Gen 2 не позже конца марта."
+        },
+        "tr": {
+          "date": "5 Aralık 2026",
+          "title": "Kulübe ikinci bir sanatçı geliyor",
+          "body": "Gen 2 güncellemesi #13: sanatçı izindeyken bu ay yeni pet çizimi olmadı. İkinci bir sanatçı Aralık ortasında katılıyor ve iki haftalık eğitimden sonra Ocak'ta üretime başlıyor. Böylece bir sanatçı tam zamanlı Gen 2 üzerinde çalışırken diğeri aylık çıkışları yapabilecek, ekip de Gen 2 pet'lerini en geç Mart sonunda bitirmeyi bekliyor."
+        }
+      }
+    },
+    {
+      "date": "November 29, 2026",
+      "title": "Year 5: Fallen From Grace",
+      "body": "The Creature Club turned five, and the anniversary drop landed in your gifts inbox on November 29: a macabre set with lots of members' Creature Creations in it.",
+      "tag": "announcement",
+      "i18n": {
+        "pt": {
+          "date": "29 de nov. de 2026",
+          "title": "Ano 5: Fallen From Grace",
+          "body": "O Creature Club fez cinco anos, e o drop de aniversário chegou na sua caixa de presentes em 29 de novembro: um set macabro com muitas Creature Creations dos membros."
+        },
+        "es": {
+          "date": "29 nov. 2026",
+          "title": "Año 5: Fallen From Grace",
+          "body": "El Creature Club cumplió cinco años, y el drop de aniversario llegó a tu bandeja de regalos el 29 de noviembre: un set macabro con muchas Creature Creations de los miembros."
+        },
+        "fr": {
+          "date": "29 nov. 2026",
+          "title": "Année 5 : Fallen From Grace",
+          "body": "Le Creature Club a fêté ses cinq ans, et le drop d'anniversaire est arrivé dans votre boîte de cadeaux le 29 novembre : un set macabre avec beaucoup de Creature Creations de membres."
+        },
+        "de": {
+          "date": "29. November 2026",
+          "title": "Jahr 5: Fallen From Grace",
+          "body": "Der Creature Club ist fünf geworden, und der Jubiläums-Drop kam am 29. November in deinen Geschenke-Posteingang: ein makabres Set mit vielen Creature Creations von Mitgliedern."
+        },
+        "ru": {
+          "date": "29 ноября 2026",
+          "title": "Год 5: Fallen From Grace",
+          "body": "Creature Club исполнилось пять лет, и юбилейный дроп пришёл в ваши подарки 29 ноября: мрачный сет, в котором много Creature Creations участников."
+        },
+        "tr": {
+          "date": "29 Kasım 2026",
+          "title": "5. Yıl: Fallen From Grace",
+          "body": "Creature Club beş yaşına girdi ve yıl dönümü drop'u 29 Kasım'da hediye kutuna geldi: içinde üyelerin birçok Creature Creations tasarımı olan karanlık bir set."
+        }
+      }
+    },
+    {
+      "date": "November 23, 2026",
+      "title": "LAND backgrounds and slime pets in your room",
+      "body": "LAND owners now have a profile background: eight animated street scenes, one for each slime color, inspired by Gothicness, Tounni and ImJustAnArtist. Your slime pet can also wander around your room now. Both are tied to your LAND, so unlinking your wallet or selling or transferring the LAND takes them away.",
+      "tag": "announcement",
+      "i18n": {
+        "pt": {
+          "date": "23 de nov. de 2026",
+          "title": "Fundos de LAND e slime pets na sua sala",
+          "body": "Os donos de LAND agora têm um fundo de perfil: oito cenas de rua animadas, uma para cada cor de slime, inspiradas por Gothicness, Tounni e ImJustAnArtist. Seu slime pet também pode passear pela sua sala agora. Os dois ficam ligados ao seu LAND, então desvincular a carteira ou vender ou transferir o LAND tira os dois de você."
+        },
+        "es": {
+          "date": "23 nov. 2026",
+          "title": "Fondos de LAND y mascotas slime en tu sala",
+          "body": "Los dueños de LAND ya tienen un fondo de perfil: ocho escenas de calle animadas, una por cada color de slime, inspiradas por Gothicness, Tounni e ImJustAnArtist. Tu mascota slime también puede pasear por tu sala. Ambos van ligados a tu LAND, así que si desvinculas tu wallet o vendes o transfieres el LAND, los pierdes."
+        },
+        "fr": {
+          "date": "23 nov. 2026",
+          "title": "Fonds de LAND et slime pets dans votre salle",
+          "body": "Les propriétaires de LAND ont maintenant un fond de profil : huit scènes de rue animées, une par couleur de slime, inspirées par Gothicness, Tounni et ImJustAnArtist. Votre slime pet peut aussi se promener dans votre salle. Les deux sont liés à votre LAND : délier votre wallet, ou vendre ou transférer le LAND, vous les retire."
+        },
+        "de": {
+          "date": "23. November 2026",
+          "title": "LAND-Hintergründe und Slime-Pets in deinem Raum",
+          "body": "LAND-Besitzer haben jetzt einen Profilhintergrund: acht animierte Straßenszenen, eine pro Slime-Farbe, inspiriert von Gothicness, Tounni und ImJustAnArtist. Dein Slime-Pet kann jetzt auch durch deinen Raum laufen. Beides hängt an deinem LAND: Wenn du deine Wallet trennst oder das LAND verkaufst oder überträgst, ist beides weg."
+        },
+        "ru": {
+          "date": "23 ноября 2026",
+          "title": "Фоны для LAND и слайм-питомцы в вашей комнате",
+          "body": "У владельцев LAND теперь есть фон профиля: восемь анимированных уличных сцен, по одной на каждый цвет слайма, по мотивам идей Gothicness, Tounni и ImJustAnArtist. Ваш слайм-питомец теперь тоже может гулять по вашей комнате. И то и другое привязано к LAND: если отвязать кошелёк, продать или передать LAND, они пропадут."
+        },
+        "tr": {
+          "date": "23 Kasım 2026",
+          "title": "LAND arka planları ve odanda slime pet'ler",
+          "body": "LAND sahiplerinin artık bir profil arka planı var: her slime rengi için bir tane olmak üzere sekiz animasyonlu sokak sahnesi, Gothicness, Tounni ve ImJustAnArtist'ten ilham alındı. Slime pet'in de artık odanda dolaşabiliyor. İkisi de LAND'ine bağlı, yani cüzdanının bağlantısını kaldırır ya da LAND'i satar veya devredersen ikisi de gider."
+        }
+      }
+    },
+    {
+      "date": "November 13, 2026",
+      "title": "The Dessert Slimes are finished",
+      "body": "Gen 2 update #12: the Dessert Slimes, the second Gen 2 pet set, are finished. The Nature Slimes come next. The artist is off on a well-earned vacation, so work on them should start in early December.",
+      "tag": "announcement",
+      "i18n": {
+        "pt": {
+          "date": "13 de nov. de 2026",
+          "title": "Os Dessert Slimes estão prontos",
+          "body": "Atualização #12 da Gen 2: os Dessert Slimes, o segundo set de pets da Gen 2, estão prontos. Os Nature Slimes vêm em seguida. O artista está tirando férias merecidas, então o trabalho neles deve começar no início de dezembro."
+        },
+        "es": {
+          "date": "13 nov. 2026",
+          "title": "Los Dessert Slimes están terminados",
+          "body": "Actualización de Gen 2 #12: los Dessert Slimes, el segundo set de mascotas Gen 2, están terminados. Los Nature Slimes vienen después. El artista está de vacaciones bien merecidas, así que el trabajo en ellos debería empezar a principios de diciembre."
+        },
+        "fr": {
+          "date": "13 nov. 2026",
+          "title": "Les Dessert Slimes sont terminés",
+          "body": "Mise à jour Gen 2 n° 12 : les Dessert Slimes, le deuxième set de pets Gen 2, sont terminés. Les Nature Slimes suivent. L'artiste part en vacances bien méritées, donc le travail sur eux devrait commencer début décembre."
+        },
+        "de": {
+          "date": "13. November 2026",
+          "title": "Die Dessert Slimes sind fertig",
+          "body": "Update Nr. 12 zu Gen 2: Die Dessert Slimes, das zweite Pet-Set von Gen 2, sind fertig. Als Nächstes kommen die Nature Slimes. Der Artist macht verdienten Urlaub, deshalb sollte die Arbeit an ihnen Anfang Dezember beginnen."
+        },
+        "ru": {
+          "date": "13 ноября 2026",
+          "title": "Dessert Slimes готовы",
+          "body": "Обновление Gen 2 №12: Dessert Slimes, второй набор питомцев Gen 2, готовы. Следующими будут Nature Slimes. Художник ушёл в заслуженный отпуск, поэтому работа над ними начнётся в начале декабря."
+        },
+        "tr": {
+          "date": "13 Kasım 2026",
+          "title": "Dessert Slimes tamamlandı",
+          "body": "Gen 2 güncellemesi #12: ikinci Gen 2 pet seti Dessert Slimes tamamlandı. Sırada Nature Slimes var. Sanatçı hak ettiği bir tatilde, bu yüzden onlar üzerindeki iş Aralık başında başlayacak."
+        }
+      }
+    },
+    {
       "date": "November 10, 2026",
       "title": "Creature backgrounds are in game",
       "body": "Every Gen 1 Creature's set now includes a profile background that matches its Background Color trait: five colors, each with a Holographic version for the Holographic Creatures, and all ten are animated. LAND owners get backgrounds next, and the 1:1 Creatures will get their own, which may take a little longer.",
@@ -990,6 +1180,310 @@
     }
   ],
   "site": [
+    {
+      "date": "December 9, 2026",
+      "title": "Pages that show what's loading",
+      "body": "While a page loads, Council, Polls, Announcements, profiles and the Codex now sketch the shape of what's coming instead of showing a spinner. Motion across the site also runs on one set of timings, and all of it turns off if your device asks for reduced motion.",
+      "tag": "update",
+      "i18n": {
+        "pt": {
+          "date": "9 de dez. de 2026",
+          "title": "Páginas que mostram o que está carregando",
+          "body": "Enquanto a página carrega, Conselho, Enquetes, Anúncios, perfis e o Codex agora desenham o formato do que está vindo, em vez de mostrar um ícone girando. As animações do site também seguem um só conjunto de tempos, e todas desligam se o seu aparelho pedir menos movimento."
+        },
+        "es": {
+          "date": "9 dic. 2026",
+          "title": "Páginas que muestran lo que está cargando",
+          "body": "Mientras una página carga, Consejo, Encuestas, Anuncios, perfiles y el Codex ahora dibujan la forma de lo que viene en lugar de mostrar un círculo girando. Las animaciones del sitio también siguen un solo conjunto de tiempos, y todas se apagan si tu dispositivo pide reducir el movimiento."
+        },
+        "fr": {
+          "date": "9 déc. 2026",
+          "title": "Des pages qui montrent ce qui charge",
+          "body": "Pendant le chargement, Conseil, Sondages, Annonces, profils et le Codex dessinent maintenant la forme de ce qui arrive au lieu d'afficher un cercle qui tourne. Les animations du site suivent aussi un seul jeu de durées, et toutes s'arrêtent si votre appareil demande moins de mouvement."
+        },
+        "de": {
+          "date": "9. Dezember 2026",
+          "title": "Seiten, die zeigen, was gerade lädt",
+          "body": "Während eine Seite lädt, zeichnen Rat, Umfragen, Ankündigungen, Profile und der Codex jetzt die Form dessen, was kommt, statt eines Ladekreises. Die Animationen der Website laufen außerdem nach einem gemeinsamen Takt, und alle schalten sich ab, wenn dein Gerät weniger Bewegung wünscht."
+        },
+        "ru": {
+          "date": "9 декабря 2026",
+          "title": "Страницы показывают, что загружается",
+          "body": "Пока страница загружается, Совет, Опросы, Объявления, профили и Codex теперь рисуют контуры будущего содержимого вместо крутящегося значка. Анимации на сайте подчиняются единым таймингам и полностью отключаются, если ваше устройство просит уменьшить движение."
+        },
+        "tr": {
+          "date": "9 Aralık 2026",
+          "title": "Neyin yüklendiğini gösteren sayfalar",
+          "body": "Bir sayfa yüklenirken Konsey, Anketler, Duyurular, profiller ve Codex artık dönen bir simge yerine gelecek içeriğin taslağını çiziyor. Sitedeki animasyonlar da tek bir zamanlamayla çalışıyor ve cihazın daha az hareket isterse hepsi kapanıyor."
+        }
+      }
+    },
+    {
+      "date": "December 8, 2026",
+      "title": "Ready for the second Council election",
+      "body": "The Council tab can now hold more than one election. Each phase of the second election opens and closes on its own at the published time, and June's results stay on the board below the new race.",
+      "tag": "update",
+      "i18n": {
+        "pt": {
+          "date": "8 de dez. de 2026",
+          "title": "Pronto para a segunda eleição do Conselho",
+          "body": "A aba Conselho agora comporta mais de uma eleição. Cada fase da segunda eleição abre e fecha sozinha no horário divulgado, e os resultados de junho continuam no quadro, abaixo da nova disputa."
+        },
+        "es": {
+          "date": "8 dic. 2026",
+          "title": "Listo para la segunda elección del Consejo",
+          "body": "La pestaña Consejo ahora puede albergar más de una elección. Cada fase de la segunda elección abre y cierra sola a la hora publicada, y los resultados de junio siguen en el tablero, debajo de la nueva contienda."
+        },
+        "fr": {
+          "date": "8 déc. 2026",
+          "title": "Prêt pour la deuxième élection du Conseil",
+          "body": "L'onglet Conseil peut maintenant accueillir plus d'une élection. Chaque phase de la deuxième élection s'ouvre et se ferme toute seule à l'heure annoncée, et les résultats de juin restent sur le tableau, sous la nouvelle course."
+        },
+        "de": {
+          "date": "8. Dezember 2026",
+          "title": "Bereit für die zweite Ratswahl",
+          "body": "Der Rat-Tab kann jetzt mehr als eine Wahl führen. Jede Phase der zweiten Wahl öffnet und schließt von selbst zur veröffentlichten Zeit, und die Ergebnisse vom Juni bleiben auf der Tafel, unter dem neuen Rennen."
+        },
+        "ru": {
+          "date": "8 декабря 2026",
+          "title": "Готово ко вторым выборам совета",
+          "body": "Во вкладке Совет теперь может быть больше одних выборов. Каждый этап вторых выборов открывается и закрывается сам в объявленное время, а результаты июня остаются на доске под новой гонкой."
+        },
+        "tr": {
+          "date": "8 Aralık 2026",
+          "title": "İkinci Konsey seçimine hazır",
+          "body": "Konsey sekmesi artık birden fazla seçimi barındırabiliyor. İkinci seçimin her aşaması duyurulan saatte kendiliğinden açılıp kapanıyor, Haziran sonuçları da yeni yarışın altında panoda kalıyor."
+        }
+      }
+    },
+    {
+      "date": "November 27, 2026",
+      "title": "A door to the Club Room",
+      "body": "Links to the Creature Club Room in Highrise now sit on the home page, the Perks page, the guide to linking your Creatures and the footer, so you can drop in from wherever you are.",
+      "tag": "update",
+      "i18n": {
+        "pt": {
+          "date": "27 de nov. de 2026",
+          "title": "Uma porta para a Club Room",
+          "body": "Links para a Creature Club Room no Highrise agora estão na página inicial, na página de Benefícios, no guia para vincular suas Creatures e no rodapé, para você entrar de onde estiver."
+        },
+        "es": {
+          "date": "27 nov. 2026",
+          "title": "Una puerta a la Club Room",
+          "body": "Los enlaces a la Creature Club Room en Highrise ahora están en la página de inicio, la página de Beneficios, la guía para vincular tus Creatures y el pie de página, para que entres desde donde estés."
+        },
+        "fr": {
+          "date": "27 nov. 2026",
+          "title": "Une porte vers la Club Room",
+          "body": "Des liens vers la Creature Club Room dans Highrise se trouvent maintenant sur la page d'accueil, la page Avantages, le guide pour lier vos Creatures et le pied de page, pour y passer d'où que vous soyez."
+        },
+        "de": {
+          "date": "27. November 2026",
+          "title": "Eine Tür zum Club Room",
+          "body": "Links zum Creature Club Room in Highrise findest du jetzt auf der Startseite, der Vorteile-Seite, in der Anleitung zum Verknüpfen deiner Creatures und in der Fußzeile, damit du von überall vorbeischauen kannst."
+        },
+        "ru": {
+          "date": "27 ноября 2026",
+          "title": "Дверь в Club Room",
+          "body": "Ссылки на Creature Club Room в Highrise теперь есть на главной странице, на странице привилегий, в гайде по привязке существ и в подвале сайта, так что зайти можно откуда угодно."
+        },
+        "tr": {
+          "date": "27 Kasım 2026",
+          "title": "Club Room'a açılan bir kapı",
+          "body": "Highrise'daki Creature Club Room bağlantıları artık ana sayfada, Ayrıcalıklar sayfasında, Creature'larını bağlama rehberinde ve alt bilgide; nerede olursan ol uğrayabilirsin."
+        }
+      }
+    },
+    {
+      "date": "November 23, 2026",
+      "title": "How sure is the price guide?",
+      "body": "What should I charge? now counts sales in dollars and reads each set's newest sales. Every price also says how sure it is, from high to low confidence. One-of-one Creatures get a price to ask at least, and the guide tells you when the whole market has drifted above or below its usual level.",
+      "tag": "update",
+      "i18n": {
+        "pt": {
+          "date": "23 de nov. de 2026",
+          "title": "Quão confiável é o guia de preços?",
+          "body": "O \"Quanto devo cobrar?\" agora conta as vendas em dólares e lê as vendas mais recentes de cada grupo. Cada preço também diz o quanto é confiável, de confiança alta a baixa. Creatures únicas, as one-of-one, ganham um preço mínimo para pedir, e o guia avisa quando o mercado inteiro está acima ou abaixo do nível de sempre."
+        },
+        "es": {
+          "date": "23 nov. 2026",
+          "title": "¿Qué tan fiable es la guía de precios?",
+          "body": "\"¿Cuánto debería pedir?\" ahora cuenta las ventas en dólares y lee las ventas más recientes de cada grupo. Cada precio también dice qué tan seguro es, de confianza alta a baja. Las Creatures únicas, las one-of-one, reciben un precio mínimo a pedir, y la guía te avisa cuando todo el mercado está por encima o por debajo de su nivel habitual."
+        },
+        "fr": {
+          "date": "23 nov. 2026",
+          "title": "Quelle confiance accorder au guide des prix ?",
+          "body": "« Quel prix demander ? » compte maintenant les ventes en dollars et lit les ventes les plus récentes de chaque groupe. Chaque prix indique aussi son niveau de confiance, de élevé à faible. Les Creatures uniques, les one-of-one, reçoivent un prix minimum à demander, et le guide vous dit quand tout le marché est au-dessus ou en dessous de son niveau habituel."
+        },
+        "de": {
+          "date": "23. November 2026",
+          "title": "Wie sicher ist der Preisguide?",
+          "body": "„Was soll ich verlangen?“ rechnet Verkäufe jetzt in Dollar und liest die neuesten Verkäufe jedes Sets. Jeder Preis sagt außerdem, wie sicher er ist, von hoher bis niedriger Zuverlässigkeit. Einzelstücke, die One-of-one-Creatures, bekommen einen Mindestpreis, und der Guide sagt dir, wenn der ganze Markt über oder unter seinem üblichen Niveau liegt."
+        },
+        "ru": {
+          "date": "23 ноября 2026",
+          "title": "Насколько точен гид по ценам?",
+          "body": "«Какую цену поставить?» теперь считает продажи в долларах и опирается на самые свежие продажи каждого набора. У каждой цены теперь есть уровень уверенности, от высокого до низкого. Для уникальных существ one-of-one гид даёт минимальную цену, а ещё он подскажет, когда весь рынок ушёл выше или ниже обычного уровня."
+        },
+        "tr": {
+          "date": "23 Kasım 2026",
+          "title": "Fiyat rehberi ne kadar emin?",
+          "body": "\"Ne kadar istemeliyim?\" artık satışları dolar üzerinden sayıyor ve her setin en yeni satışlarına bakıyor. Her fiyat ne kadar emin olduğunu da söylüyor, yüksek güvenden düşük güvene. Tek örnek one-of-one Creature'lar istenecek en düşük fiyatı alıyor, rehber de tüm piyasa olağan seviyesinin üstüne ya da altına kaydığında sana haber veriyor."
+        }
+      }
+    },
+    {
+      "date": "November 21, 2026",
+      "title": "What your collection is worth",
+      "body": "Your dashboard now adds up what your Creatures and LAND are worth at their fair prices, with a chart going back up to a year. Your activity covers both collections too, with filters, and any asset in it opens with one click.",
+      "tag": "update",
+      "i18n": {
+        "pt": {
+          "date": "21 de nov. de 2026",
+          "title": "Quanto vale a sua coleção",
+          "body": "Seu painel agora soma quanto valem suas Creatures e seu LAND pelo preço justo, com um gráfico que volta até um ano. Sua atividade também cobre as duas coleções, com filtros, e qualquer item nela abre com um clique."
+        },
+        "es": {
+          "date": "21 nov. 2026",
+          "title": "Cuánto vale tu colección",
+          "body": "Tu panel ahora suma cuánto valen tus Creatures y tu LAND a su precio justo, con un gráfico que llega hasta un año atrás. Tu actividad también cubre ambas colecciones, con filtros, y cualquier activo en ella se abre con un clic."
+        },
+        "fr": {
+          "date": "21 nov. 2026",
+          "title": "Ce que vaut votre collection",
+          "body": "Votre tableau de bord additionne maintenant la valeur de vos Creatures et de votre LAND à leur juste prix, avec un graphique qui remonte jusqu'à un an. Votre activité couvre aussi les deux collections, avec des filtres, et chaque actif s'y ouvre en un clic."
+        },
+        "de": {
+          "date": "21. November 2026",
+          "title": "Was deine Sammlung wert ist",
+          "body": "Dein Dashboard rechnet jetzt zusammen, was deine Creatures und dein LAND zum fairen Preis wert sind, mit einem Diagramm, das bis zu ein Jahr zurückreicht. Deine Aktivität zeigt auch beide Sammlungen, mit Filtern, und jedes Asset darin öffnet sich mit einem Klick."
+        },
+        "ru": {
+          "date": "21 ноября 2026",
+          "title": "Сколько стоит ваша коллекция",
+          "body": "Панель теперь считает, сколько стоят ваши существа и LAND по справедливой цене, и показывает график до года назад. Ваша активность тоже охватывает обе коллекции, с фильтрами, и любой актив в ней открывается одним кликом."
+        },
+        "tr": {
+          "date": "21 Kasım 2026",
+          "title": "Koleksiyonun ne kadar ediyor",
+          "body": "Panelin artık Creature'larının ve LAND'inin adil fiyatla ne kadar ettiğini topluyor, bir yıla kadar geriye giden bir grafikle. Etkinliğin de iki koleksiyonu kapsıyor, filtreleriyle, içindeki her varlık tek tıkla açılıyor."
+        }
+      }
+    },
+    {
+      "date": "October 27, 2026",
+      "title": "Unlink a room from your LAND",
+      "body": "A new guide shows how to unlink a room from one of your parcels on highrise.game, from your inventory, in a few clicks.",
+      "tag": "update",
+      "i18n": {
+        "pt": {
+          "date": "27 de out. de 2026",
+          "title": "Desvincule uma sala do seu LAND",
+          "body": "Um novo guia mostra como desvincular uma sala de um dos seus lotes no highrise.game, pelo seu inventário, em poucos cliques."
+        },
+        "es": {
+          "date": "27 oct. 2026",
+          "title": "Desvincula una sala de tu LAND",
+          "body": "Una nueva guía muestra cómo desvincular una sala de una de tus parcelas en highrise.game, desde tu inventario, en pocos clics."
+        },
+        "fr": {
+          "date": "27 oct. 2026",
+          "title": "Déliez une salle de votre LAND",
+          "body": "Un nouveau guide montre comment délier une salle d'une de vos parcelles sur highrise.game, depuis votre inventaire, en quelques clics."
+        },
+        "de": {
+          "date": "27. Oktober 2026",
+          "title": "Trenne einen Raum von deinem LAND",
+          "body": "Eine neue Anleitung zeigt, wie du auf highrise.game einen Raum von einer deiner Parzellen trennst, über dein Inventar, mit wenigen Klicks."
+        },
+        "ru": {
+          "date": "27 октября 2026",
+          "title": "Отвяжите комнату от своего LAND",
+          "body": "Новый гайд показывает, как отвязать комнату от одного из ваших участков на highrise.game через инвентарь в пару кликов."
+        },
+        "tr": {
+          "date": "27 Ekim 2026",
+          "title": "LAND'inden bir odanın bağlantısını kaldır",
+          "body": "Yeni bir rehber, parsellerinden birine bağlı bir odanın bağlantısını highrise.game'de envanterinden birkaç tıkla nasıl kaldıracağını gösteriyor."
+        }
+      }
+    },
+    {
+      "date": "October 5, 2026",
+      "title": "Videos in announcements",
+      "body": "Announcements copied over from Discord now play their videos right on the site, in the feed and on each post's own page.",
+      "tag": "update",
+      "i18n": {
+        "pt": {
+          "date": "5 de out. de 2026",
+          "title": "Vídeos nos anúncios",
+          "body": "Os anúncios trazidos do Discord agora tocam os vídeos direto no site, no feed e na página de cada post."
+        },
+        "es": {
+          "date": "5 oct. 2026",
+          "title": "Videos en los anuncios",
+          "body": "Los anuncios copiados de Discord ahora reproducen sus videos directamente en el sitio, en el feed y en la página de cada publicación."
+        },
+        "fr": {
+          "date": "5 oct. 2026",
+          "title": "Des vidéos dans les annonces",
+          "body": "Les annonces reprises de Discord lisent maintenant leurs vidéos directement sur le site, dans le fil et sur la page de chaque publication."
+        },
+        "de": {
+          "date": "5. Oktober 2026",
+          "title": "Videos in Ankündigungen",
+          "body": "Aus Discord übernommene Ankündigungen spielen ihre Videos jetzt direkt auf der Website ab, im Feed und auf der eigenen Seite jedes Beitrags."
+        },
+        "ru": {
+          "date": "5 октября 2026",
+          "title": "Видео в объявлениях",
+          "body": "Объявления, перенесённые из Discord, теперь воспроизводят видео прямо на сайте: в ленте и на странице каждого поста."
+        },
+        "tr": {
+          "date": "5 Ekim 2026",
+          "title": "Duyurularda videolar",
+          "body": "Discord'dan aktarılan duyurular artık videolarını doğrudan sitede, akışta ve her gönderinin kendi sayfasında oynatıyor."
+        }
+      }
+    },
+    {
+      "date": "October 5, 2026",
+      "title": "The header slimes come alive",
+      "body": "The slime pets in the site header now idle, hop and backflip, animated from their real in-game rigs. Hover over one or tap it to set it off.",
+      "tag": "update",
+      "i18n": {
+        "pt": {
+          "date": "5 de out. de 2026",
+          "title": "Os slimes do topo ganham vida",
+          "body": "Os slime pets no topo do site agora se mexem, pulam e dão mortais para trás, animados a partir dos rigs reais do jogo. Passe o mouse ou toque em um para ver."
+        },
+        "es": {
+          "date": "5 oct. 2026",
+          "title": "Los slimes de la cabecera cobran vida",
+          "body": "Las mascotas slime de la cabecera del sitio ahora se mueven, saltan y dan volteretas hacia atrás, animadas a partir de sus rigs reales del juego. Pasa el cursor o toca una para verlo."
+        },
+        "fr": {
+          "date": "5 oct. 2026",
+          "title": "Les slimes de l'en-tête prennent vie",
+          "body": "Les slime pets de l'en-tête du site bougent, sautent et font des saltos arrière, animés à partir de leurs vrais rigs du jeu. Survolez-en un ou touchez-le pour le lancer."
+        },
+        "de": {
+          "date": "5. Oktober 2026",
+          "title": "Die Slimes im Header werden lebendig",
+          "body": "Die Slime-Pets im Header der Website wippen, hüpfen und machen Rückwärtssaltos, animiert mit ihren echten Rigs aus dem Spiel. Fahr mit der Maus über eines oder tippe es an."
+        },
+        "ru": {
+          "date": "5 октября 2026",
+          "title": "Слаймы в шапке оживают",
+          "body": "Слайм-питомцы в шапке сайта теперь шевелятся, прыгают и делают сальто назад, с анимацией на их настоящих игровых ригах. Наведите курсор или нажмите на одного, чтобы запустить её."
+        },
+        "tr": {
+          "date": "5 Ekim 2026",
+          "title": "Üst kısımdaki slime'lar canlanıyor",
+          "body": "Sitenin üst kısmındaki slime pet'ler artık oyundaki gerçek rig'leriyle canlandırılmış hâlde kıpırdıyor, zıplıyor ve geriye takla atıyor. Birinin üstüne gel ya da dokun, hareketi başlat."
+        }
+      }
+    },
     {
       "date": "September 27, 2026",
       "title": "References and live counts on polls",

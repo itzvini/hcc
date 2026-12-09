@@ -1,6 +1,6 @@
 {
   "_howto": "Bi-weekly Gen 2 PETS update lives here (the creature sets have their own file, gen2-progress.json). Per set: 'done' = stages fully completed (1 Direction, 2 Concepts, 3 Redraw, 4 Final art, 5 In game), 'active' = being worked right now (shows the next stage as in-progress), optional 'status':'next' shows an 'Up next' chip on a queued set. 'note' is shown verbatim on the card and is the ONLY place this board states what's happening: it carries no 'next two weeks' or 'what's slowing this down' summary card, both were removed on purpose, so don't add a 'focus' or 'blocker' field back. 'updated' is the announcement date (YYYY-MM-DD). Optional translations per entry: \"i18n\": { \"pt\": { \"note\": \"…\" } }.",
-  "updated": "2026-10-03",
+  "updated": "2026-12-05",
   "sets": [
     {
       "id": "sushi",
@@ -30,27 +30,27 @@
     },
     {
       "id": "dessert",
-      "done": 1,
+      "done": 4,
       "active": true,
-      "note": "The palette is set and the concepts are being cleaned up. First looks so far: honey, chocolate and a little ice cream cone.",
+      "note": "Finished, pancake head and all. Like the Sushi Slimes, they go into the game next and get tested before they reach you.",
       "i18n": {
         "pt": {
-          "note": "A paleta está definida e os conceitos estão sendo refinados. Primeiras prévias até agora: mel, chocolate e uma casquinha de sorvete."
+          "note": "Prontos, com cabeça de panqueca e tudo. Como os Sushi Slimes, eles entram no jogo em seguida e são testados antes de chegar até você."
         },
         "es": {
-          "note": "La paleta está definida y los conceptos se están puliendo. Primeros vistazos hasta ahora: miel, chocolate y un pequeño cono de helado."
+          "note": "Terminados, con cabeza de panqueque y todo. Como los Sushi Slimes, entran al juego a continuación y se prueban antes de llegar a ti."
         },
         "fr": {
-          "note": "La palette est fixée et les concepts sont en train d'être peaufinés. Premiers aperçus : miel, chocolat et un petit cornet de glace."
+          "note": "Terminés, tête de pancake comprise. Comme les Sushi Slimes, ils entrent ensuite dans le jeu et sont testés avant de vous arriver."
         },
         "de": {
-          "note": "Die Farbpalette steht, und die Konzepte werden gerade verfeinert. Erste Einblicke bisher: Honig, Schokolade und eine kleine Eistüte."
+          "note": "Fertig, Pfannkuchenkopf inklusive. Wie die Sushi Slimes kommen sie als Nächstes ins Spiel und werden getestet, bevor sie bei dir ankommen."
         },
         "ru": {
-          "note": "Палитра выбрана, концепты дорабатываются. Первые наброски: мёд, шоколад и маленький рожок мороженого."
+          "note": "Готово, вместе с головой-блинчиком. Как и Sushi Slimes, дальше их добавят в игру и протестируют, прежде чем они дойдут до вас."
         },
         "tr": {
-          "note": "Renk paleti belli oldu, konseptler toparlanıyor. Şimdiye kadarki ilk görünümler: bal, çikolata ve küçük bir dondurma külahı."
+          "note": "Bitti, pankek kafa dahil. Sushi Slimes gibi sırada oyuna eklenmek var, sana ulaşmadan önce test ediliyorlar."
         }
       }
     },
@@ -59,25 +59,25 @@
       "done": 1,
       "active": false,
       "status": "next",
-      "note": "Theme locked. Concepts start as the Dessert Slimes wrap.",
+      "note": "Theme locked. Next in the studio now that the Dessert Slimes are done.",
       "i18n": {
         "pt": {
-          "note": "Tema definido. Os conceitos começam quando os Dessert Slimes terminarem."
+          "note": "Tema definido. É o próximo no estúdio, agora que os Dessert Slimes estão prontos."
         },
         "es": {
-          "note": "Tema cerrado. Los conceptos empiezan cuando terminen los Dessert Slimes."
+          "note": "Tema cerrado. Es el siguiente en el estudio, ahora que los Dessert Slimes están terminados."
         },
         "fr": {
-          "note": "Thème verrouillé. Les concepts commencent dès que les Dessert Slimes sont finis."
+          "note": "Thème verrouillé. C'est le prochain au studio, maintenant que les Dessert Slimes sont finis."
         },
         "de": {
-          "note": "Thema steht. Die Konzepte starten, sobald die Dessert Slimes fertig sind."
+          "note": "Thema steht. Als Nächstes im Studio, jetzt wo die Dessert Slimes fertig sind."
         },
         "ru": {
-          "note": "Тема зафиксирована. Концепты начнутся, когда закончим Dessert Slimes."
+          "note": "Тема зафиксирована. Следующий в студии теперь, когда Dessert Slimes готовы."
         },
         "tr": {
-          "note": "Tema kesinleşti. Dessert Slimes biterken konseptler başlıyor."
+          "note": "Tema kesinleşti. Dessert Slimes bittiğine göre stüdyoda sıradaki o."
         }
       }
     },
