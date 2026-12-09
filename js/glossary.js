@@ -359,7 +359,7 @@ export const TERMS = {
   'election': {
     group: 'council',
     related: ['player-council', 'ballot', 'voting-advice'],
-    facts: [['seats', 'v', '4 elected, in 3 brackets'], ['eligible', 'k', 'term.election.f2'], ['scale', 'k', 'term.election.f3'], ['introduced', 'd', '2026-06-09']],
+    facts: [['seats', 'v', '4 elected, in one open race'], ['eligible', 'k', 'term.election.f2'], ['scale', 'k', 'term.election.f3'], ['introduced', 'd', '2026-06-09']],
     history: [['2026-06-09', 'term.election.h1'], ['2026-06-13', 'term.election.h2'], ['2026-06-17', 'term.election.h3']],
     see: [{ href: '/council', key: 'nav.council' }],
   },

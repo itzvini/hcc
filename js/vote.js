@@ -32,8 +32,9 @@ let lastVotingOpen = false;
 let profileData = null;   // the candidate profile currently open, or { error: true }
 let mode = 'quiz';        // 'quiz' (questionnaire) | 'results' (matches) | 'profile' (one candidate) — one view at a time
 
-const TIER_KEY = { single: 'apply.tier.member', mid: 'apply.tier.patron', whale: 'apply.tier.icon' };
-const RACE_ORDER = ['single', 'mid', 'whale']; // group matches by seat, smallest-holder race first
+const TIER_KEY = { open: 'apply.tier.open', single: 'apply.tier.member', mid: 'apply.tier.patron', whale: 'apply.tier.icon' };
+// Group matches by race. Election 2 has one ('open'); June's three stay for old data.
+const RACE_ORDER = ['open', 'single', 'mid', 'whale'];
 const QUESTION_IDS = ['track', 'theme', 'gen2', 'value', 'roadmap', 'communication', 'represent', 'seat']; // open-question order (mirrors server)
 
 function esc(s) {

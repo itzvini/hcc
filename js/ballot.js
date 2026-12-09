@@ -36,7 +36,7 @@ let busy = null;     // bracket with a POST in flight
 let raceMsg = {};    // bracket -> { kind, text } inline feedback
 let justCast = {};   // bracket -> receipt from a cast made this visit (gets the reveal)
 
-const TIER_KEY = { single: 'apply.tier.member', mid: 'apply.tier.patron', whale: 'apply.tier.icon' };
+const TIER_KEY = { open: 'apply.tier.open', single: 'apply.tier.member', mid: 'apply.tier.patron', whale: 'apply.tier.icon' };
 
 function esc(s) {
   return String(s ?? '').replace(/[&<>"']/g, c =>
@@ -156,7 +156,9 @@ function castControls(r) {
 function raceCard(r, i) {
   const picks = r.picks || [];
   const remaining = r.picksRemaining || 0;
-  const multi = r.seats > 1;          // a race that elects more than one seat → more than one vote
+  // More than one vote in this race (June's Member race). Election 2's open race elects
+  // 4 seats but gives each voter one vote, so it reads like a single-seat race.
+  const multi = (r.maxPicks ?? r.seats) > 1;
   const fresh = !!justCast[r.bracket];
 
   let body;
@@ -173,7 +175,7 @@ function raceCard(r, i) {
       // Prompt: in a multi-seat race, say how many votes remain.
       if (multi) {
         const key = picks.length ? 'ballot.addmore' : 'ballot.multi.intro';
-        parts.push(`<p class="ballot-explain">${esc(t(key).replace('{seats}', r.seats).replace('{n}', remaining))}</p>`);
+        parts.push(`<p class="ballot-explain">${esc(t(key).replace(/\{seats\}/g, r.seats).replace('{n}', remaining))}</p>`);
       } else if (r.mode !== 'confirmation') {
         parts.push(`<p class="ballot-explain">${esc(t('ballot.pick'))}</p>`);
       }
@@ -275,6 +277,19 @@ function snapshotGate(snap) {
     </div>`;
 }
 
+// In the snapshot, but the wallet's history shows a gap in the 3 months before it:
+// the holding rule isn't met, so no ballot.
+function holdingGate() {
+  return `
+    <div class="ballot-wrap ballot-gate" data-reveal>
+      <div class="apply-aurora" aria-hidden="true"></div>
+      <div class="ballot-gate-ico" aria-hidden="true">⏳</div>
+      <span class="apply-pill">${esc(t('ballot.eyebrow'))}</span>
+      <h3 class="ballot-h">${esc(t('ballot.gate.hold.h'))}</h3>
+      <p class="ballot-intro">${esc(t('ballot.gate.hold.p'))}</p>
+    </div>`;
+}
+
 async function castVote(bracket) {
   clearTimeout(armTimer);
   busy = bracket;
@@ -361,6 +376,10 @@ function render() {
     }
     if (snap.active && !snap.in) {
       el.innerHTML = snapshotGate(snap);
+      return;
+    }
+    if (data.holding && !data.holding.ok) {
+      el.innerHTML = holdingGate();
       return;
     }
     // Advice-first: no ballot until they've reviewed their matches above.

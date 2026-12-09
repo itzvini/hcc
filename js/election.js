@@ -15,8 +15,8 @@ const root = () => document.getElementById('election-board');
 let lastData = null; // cached /api/election payload so a language switch can re-render
 
 // Bracket id → i18n keys for its tier name and asset range.
-const TIER_KEY  = { single: 'apply.tier.member', mid: 'apply.tier.patron', whale: 'apply.tier.icon' };
-const RANGE_KEY = { single: 'apply.race.range.single', mid: 'apply.race.range.mid', whale: 'apply.race.range.whale' };
+const TIER_KEY  = { open: 'apply.tier.open', single: 'apply.tier.member', mid: 'apply.tier.patron', whale: 'apply.tier.icon' };
+const RANGE_KEY = { open: 'apply.race.range.open', single: 'apply.race.range.single', mid: 'apply.race.range.mid', whale: 'apply.race.range.whale' };
 
 function esc(s) {
   return String(s ?? '').replace(/[&<>"']/g, c =>
@@ -83,7 +83,20 @@ function resultBlock(res) {
   return `<div class="race-result">${counts}<p class="race-result-note">${esc(note)}</p>${turnout}${receiptsBlock(res)}</div>`;
 }
 
-function raceCard(r, i, results) {
+// The open race's seats drawn as chairs; they light up once the results are in.
+function seatPips(r, res) {
+  const filled = res?.seated?.length || 0;
+  const pips = Array.from({ length: r.seats }, (_, k) =>
+    `<i class="${k < filled ? 'is-filled' : ''}" style="--k:${k}"></i>`).join('');
+  return `<div class="race-seats" aria-hidden="true">${pips}</div>`;
+}
+
+// "1 vote each" / "2 votes each": how many votes one voter casts in the race.
+function votesLabel(n) {
+  return n === 1 ? t('apply.race.vote1') : t('apply.race.voten').replace('{n}', n);
+}
+
+function raceCard(r, i, results, single = false) {
   // Server-declared mode: 'contested' (more runners than seats), 'confirmation'
   // (unopposed — seat-or-reopen ballot), or null while the field is empty.
   const chip = r.runoff
@@ -111,9 +124,11 @@ function raceCard(r, i, results) {
       <div class="race-count-l">${esc(countLabel)}</div>
       <div class="race-seatbar">
         <span class="race-seat-chip">${esc(seatsLabel(r.seats))}</span>
+        ${r.picks && r.mode !== 'confirmation' ? `<span class="race-seat-chip">${esc(votesLabel(r.picks))}</span>` : ''}
         ${chip}
       </div>
       ${reopened}
+      ${single ? seatPips(r, res) : ''}
       ${resultBlock(res)}
     </div>`;
 }
@@ -252,7 +267,9 @@ function pastView(d) {
 
 function boardView(d) {
   const pill = phasePill(d);
-  const cards = (d.races || []).map((r, i) => raceCard(r, i, d.results)).join('');
+  // Election 2 on has one open race: it gets the full width and its seats drawn.
+  const single = (d.races || []).length === 1;
+  const cards = (d.races || []).map((r, i) => raceCard(r, i, d.results, single)).join('');
   return `
     <div class="race-wrap" data-reveal>
       <div class="apply-aurora" aria-hidden="true"></div>
@@ -266,7 +283,7 @@ function boardView(d) {
         </span>
       </div>
       ${timelineView(d)}
-      <div class="race-grid">${cards}</div>
+      <div class="race-grid${single ? ' is-single' : ''}">${cards}</div>
       <p class="race-foot">${esc(footNote(d))}</p>
       ${pastView(d)}
     </div>`;

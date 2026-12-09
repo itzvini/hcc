@@ -1306,7 +1306,7 @@ implementation on our own infrastructure; we don't link members to third-party f
 
 The **Council › Apply & Vote** sub-tab (`/council/vote` — the old `/apply` links
 redirect there) runs the Council's first election end-to-end: a holder signs
-in with Discord, sees whether they can vote and which seat bracket they can run for,
+in with Discord, sees whether they can vote and run,
 self-nominates if eligible, and uses the Voting Advice Application to find their
 best-matching candidates.
 
@@ -1316,14 +1316,29 @@ the Highrise web API (`/discord/users/<id>/wallet`) → match that wallet agains
 current Creature + LAND holder snapshot → compute the running bracket → create
 a session. `GET /api/me` returns the logged-in user's eligibility for the front-end.
 
-Brackets gate *running*, not voting — every eligible holder votes on all four races.
-They're defined in [lib/eligibility.js](lib/eligibility.js):
+Each election's races live in [lib/eligibility.js](lib/eligibility.js)
+(`ELECTION_BRACKETS`). A race says who can run in it (asset count), how many seats it
+fills and how many votes each voter gets:
 
-- **1–4 assets** → 2 seats
-- **5–14 assets** → 1 seat
-- **15+ assets** → 1 seat
+- **Election 1 (June 2026):** three brackets. 1–4 assets → 2 seats (two votes), 5–14 →
+  1 seat, 15+ → 1 seat. Brackets gated running, not voting.
+- **Election 2 (December 2026) on:** one race, `open`, for every holder. 4 seats, one
+  vote each, the 4 most voted win; a tie for the last seat goes to the earlier
+  application. A confirmation ballot (4 or fewer candidates) is always one vote.
 
-That's 4 elected seats; 3 more are appointed for continuity.
+That's 4 elected seats; 3 more are appointed for continuity. The bans, suspensions and
+3-month holding rules for election 2 are in the Terms (`terms.s3.p`); bans and
+suspensions are checked by hand for each candidate.
+
+**The 3-month holding rule** is checked per wallet in
+[lib/holding-test.js](lib/holding-test.js): start from what the wallet holds now and undo
+each Creature move (zkEVM activity feed) and LAND move (OpenSea) back to the window's
+start, 3 months before the snapshot. The count must stay at 1 or more the whole time.
+It runs on a first application submit and when a wallet in the snapshot opens or casts a
+ballot; a pass or fail is cached for the election. A feed that's down gets a 503 and a
+retry; history that doesn't add up is let through and logged as `holding.unverified` in
+`audit_log` for a check by hand. Holders who moved NFTs between their own wallets open a
+ticket.
 
 **Self-nomination.** `POST /api/application` saves a candidate's draft and submission
 (short pitch, questionnaire answers, and a stance per VAA position). `POST

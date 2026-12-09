@@ -12,7 +12,7 @@ import('./motion.js').then(m => { mo = m; }, () => {});
 const QUESTIONS = ['track', 'theme', 'gen2', 'value', 'roadmap', 'communication', 'represent', 'seat'];
 const CONSENTS  = ['seat', 'publish', 'hold'];
 const LIMITS    = { displayName: 40, pitch: 240, answer: 1200 };
-const BRACKET_KEY = { single: 'apply.bracket.single', mid: 'apply.bracket.mid', whale: 'apply.bracket.whale' };
+const BRACKET_KEY = { open: 'apply.bracket.open', single: 'apply.bracket.single', mid: 'apply.bracket.mid', whale: 'apply.bracket.whale' };
 
 // Set while the application flow owns #apply-app, so a language switch re-renders
 // the form (in the new language, keeping entered values) instead of the apply.js

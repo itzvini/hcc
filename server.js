@@ -34,7 +34,7 @@ const creatureFallback = require('./lib/creature-fallback'); // Blockscout read-
 const slimeIndex = require('./lib/slime-index');
 const portfolio = require('./lib/portfolio');           // a wallet's holdings, day by day
 const imxArchive = require('./lib/imx-archive');        // pre-migration (StarkEx) Creature sales
-const { computeEligibility, BRACKETS } = require('./lib/eligibility');
+const { computeEligibility, BRACKETS, ELECTION_ID } = require('./lib/eligibility');
 const { PROPOSITIONS, PROPOSITION_IDS } = require('./lib/propositions');
 const { POLLS, pollStatus, publicRefs } = require('./lib/polls');
 const derive = require('./lib/derive-positions');
@@ -8506,8 +8506,8 @@ async function handleProfileApi(request, response, url) {
 // --- Which election, and when each phase runs ---
 // The Council is elected every term on the same tables, so every application and ballot
 // carries an election number (lib/db.js). Election 1 was June 2026; election 2 is the
-// December 2026 vote for term two. ELECTION_ID picks the live one.
-const ELECTION_ID = Math.max(1, parseInt(process.env.ELECTION_ID, 10) || 2);
+// December 2026 vote for term two. ELECTION_ID picks the live one (read in
+// lib/eligibility.js, which also holds each election's races).
 
 // The per-election env vars below (APPLICATIONS_OPEN, VOTING_OPEN, RESULTS_OPEN,
 // VOTER_SNAPSHOT, VOTE_ROUND, REOPENED_BRACKETS, REOPEN_DEADLINE, RUNOFF_*) were all set
@@ -8658,6 +8658,16 @@ function ballotSeats(bracket) {
   const seats = BRACKETS.find(b => b.id === bracket)?.seats ?? 0;
   return runoffActive(bracket) ? RUNOFF.seats : seats;
 }
+// How many votes one voter casts in a race. A confirmation ballot ("seat them" vs
+// "reopen") is always one vote, or a voter could back both sides. A runoff gives one
+// vote per vacated seat. Otherwise the race's own rule: June's Member race gave a vote
+// per seat; from election 2 the one open race gives one vote for its 4 seats.
+function ballotPicks(bracket, mode) {
+  if (mode === 'confirmation') return 1;
+  if (runoffActive(bracket)) return RUNOFF.seats;
+  const b = BRACKETS.find(x => x.id === bracket);
+  return b ? (b.picks ?? b.seats) : 0;
+}
 // A bracket's race is concluded (its ballot read-only) when a later round is live and
 // this bracket isn't the one being re-voted: during a runoff only the runoff bracket
 // accepts votes; otherwise it's the reopen path (VOTE_ROUND bumped past round 1).
@@ -8773,6 +8783,85 @@ function scheduleVoterSnapshot() {
 }
 scheduleVoterSnapshot();
 
+// --- The holding rule: 3 months without a break, per wallet ---
+// Voters and candidates need at least 1 HCC NFT held, with no gap, for the 3 months
+// before applications open (the snapshot moment), in the wallet linked to their Highrise
+// account. The snapshot alone only proves the wallet held at its end. This walks the
+// wallet's own history back from today (lib/holding-test.js): Creature moves from the
+// zkEVM activity feed, LAND moves from OpenSea, both counted as one total.
+// It runs once per wallet, when the wallet first opens the ballot or submits an
+// application; a pass or fail is kept for the election, since the window's history
+// can't change once it has closed.
+const holdingTest = require('./lib/holding-test');
+const HOLDING_WINDOW = ELECTION_SCHEDULE.snapshotAt
+  ? { from: holdingTest.windowStart(ELECTION_SCHEDULE.snapshotAt), to: ELECTION_SCHEDULE.snapshotAt }
+  : null;
+const HOLDING_RETRY_MS = 5 * 60 * 1000;   // an unreadable history is tried again after this
+const holdingCache = new Map();          // wallet -> { result, at }
+
+async function checkHoldingRule(wallet) {
+  const addr = String(wallet || '').toLowerCase();
+  if (!HOLDING_WINDOW) return { status: 'pass', reason: 'no_window' };
+  // Dev-login placeholders aren't real addresses; only a local test server sees them.
+  if (!HEX_ADDRESS.test(addr)) {
+    return devLogin ? { status: 'pass', reason: 'dev_wallet' } : { status: 'unknown', reason: 'bad_wallet' };
+  }
+  const hit = holdingCache.get(addr);
+  if (hit && (hit.result.status !== 'unknown' || Date.now() - hit.at < HOLDING_RETRY_MS)) return hit.result;
+
+  const now = Date.now();
+  const [holdings, creature, land] = await Promise.all([
+    getWalletHoldings(addr),
+    fetchCreatureActivities(addr, PORTFOLIO_ACTIVITY_PAGES),
+    landMarket.configured()
+      ? landMarket.walletEventsFull(addr).then(r => ({ ...r, failed: false }), () => ({ failed: true }))
+      : Promise.resolve({ failed: true }),
+  ]);
+  let result;
+  if (!holdings.holdersAvailable || creature.failed) {
+    // A feed was down. Never cached as a verdict: the caller asks for a retry.
+    return { status: 'unknown', reason: 'feed_unavailable', transient: true };
+  }
+  const creatureMoves = creatureMovesOf(addr, creature.acts);
+  const base = { from: HOLDING_WINDOW.from, to: HOLDING_WINDOW.to, now };
+  if (land.failed) {
+    // Without LAND's moves, only a pass on Creatures alone can be trusted.
+    const r = holdingTest.heldThroughout({
+      ...base, countNow: holdings.creatureCount, moves: creatureMoves, complete: !creature.truncated,
+    });
+    result = r.status === 'pass' ? r : { status: 'unknown', reason: 'land_feed_unavailable', transient: true };
+  } else {
+    const landMoves = (land.entries || [])
+      .map(e => ({ ts: Date.parse(e.at) || 0, dir: LAND_MOVE_DIR[e.kind] || null }))
+      .filter(m => m.ts && m.dir);
+    result = holdingTest.heldThroughout({
+      ...base,
+      countNow: holdings.creatureCount + holdings.landCount,
+      moves: [...creatureMoves, ...landMoves],
+      complete: !creature.truncated && !land.truncated,
+    });
+  }
+  if (!result.transient && now >= HOLDING_WINDOW.to) holdingCache.set(addr, { result, at: now });
+  return result;
+}
+
+// What a check means at the door: 'ok', 'fail', or 'retry' (a feed was down). History
+// that doesn't add up (a feed missed moves) is let through and flagged in the audit log
+// for a check by hand, so a gap in someone else's data never costs a holder their vote.
+function holdingVerdict(r) {
+  if (r.status === 'pass') return 'ok';
+  if (r.status === 'fail') return 'fail';
+  return r.transient ? 'retry' : 'ok';
+}
+
+// "10 Sep to 10 Dec 2026, 17:00 UTC", for the refusal messages.
+function holdingWindowLabel() {
+  if (!HOLDING_WINDOW) return '';
+  const f = ms => new Date(ms).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+  const t = new Date(HOLDING_WINDOW.to);
+  return `${f(HOLDING_WINDOW.from)} to ${f(HOLDING_WINDOW.to)} ${t.getUTCFullYear()}, ${String(t.getUTCHours()).padStart(2, '0')}:${String(t.getUTCMinutes()).padStart(2, '0')} UTC`;
+}
+
 // --- Election status (public) ---
 // A cached snapshot of the race: submitted candidates per holding bracket, the seats
 // each bracket elects, and whether the candidacy window is open. Public — it's the
@@ -8793,7 +8882,9 @@ const PAST_ELECTIONS = (() => {
 })();
 
 const APPOINTED_SEATS = 3;                       // appointed for continuity (see Roadmap → First Election)
-const RACE_ORDER = ['single', 'mid', 'whale'];   // smallest-holder bracket first, mirroring the eligibility card
+// Races in display order, smallest-holder bracket first (mirrors the eligibility card).
+// Election 2 has a single race, 'open'.
+const RACE_ORDER = BRACKETS.slice().sort((a, b) => a.min - b.min).map(b => b.id);
 const electionCache = { data: null, at: 0 };
 const ELECTION_CACHE_TTL_MS = 30 * 1000;
 
@@ -8810,6 +8901,7 @@ async function getElectionStatus() {
       return {
         bracket: id,
         seats: RUNOFF.seats,
+        picks: RUNOFF.seats,
         candidates: RUNOFF.candidates.size,
         mode: raceMode(RUNOFF.candidates.size, RUNOFF.seats),
         runoff: true,
@@ -8818,11 +8910,14 @@ async function getElectionStatus() {
         reopenDeadline: null,
       };
     }
+    const mode = raceMode(counts[id] || 0, seatsFor(id));
     return {
       bracket: id,
       seats: seatsFor(id),
+      // Votes per voter in this race (1 for a confirmation ballot), for the board's chip.
+      picks: ballotPicks(id, mode || 'contested'),
       candidates: counts[id] || 0,
-      mode: raceMode(counts[id] || 0, seatsFor(id)),
+      mode,
       reopened: reopenActiveFor(id),
       reopenDeadline: reopenActiveFor(id) ? new Date(REOPEN_DEADLINE_MS).toISOString() : null,
     };
@@ -9225,9 +9320,12 @@ async function handleBallotApi(request, response) {
   const resultsOpen = isResultsOpen();
 
   if (request.method === 'GET') {
-    const [candidates, own] = await Promise.all([
+    const [candidates, own, holding] = await Promise.all([
       db.getCandidates(ELECTION_ID),
       db.getBallotsFor(session.discord_id, ELECTION_ID),
+      // The 3-month rule, checked only once it matters: voting is open and the wallet
+      // is in the snapshot. A wallet that fails gets its own gate instead of a ballot.
+      votingOpen && inSnapshot ? checkHoldingRule(elig.ethWallet).catch(() => null) : null,
     ]);
     // Map a stored choice to its client-safe form: confirmation tokens become
     // 'seat'/'reopen'; a candidate Discord id becomes the opaque hash.
@@ -9237,12 +9335,14 @@ async function handleBallotApi(request, response) {
       const seats = ballotSeats(id);                                                // runoff fills only the vacated seat(s)
       const round = roundFor(id);
       const mode = raceMode(cands.length, seats);
-      // All of the voter's picks in this race (up to `seats`).
+      const maxPicks = mode ? ballotPicks(id, mode) : 0;
+      // All of the voter's picks in this race (up to `maxPicks`).
       const mine = own.filter(b => b.bracket === id && Number(b.round) === round);
       const picks = mine.map(b => ({ choice: clientChoice(b.choice), receipt: b.receipt, castAt: b.cast_at || null }));
       return {
         bracket: id,
         seats,
+        maxPicks,
         mode,
         round,
         runoff: runoffActive(id) || undefined,
@@ -9258,7 +9358,7 @@ async function handleBallotApi(request, response) {
         })),
         picks,
         // How many more picks this voter may still cast in this race.
-        picksRemaining: mode ? Math.max(0, seats - picks.length) : 0,
+        picksRemaining: mode ? Math.max(0, maxPicks - picks.length) : 0,
       };
     });
     sendJson(response, 200, {
@@ -9268,6 +9368,7 @@ async function handleBallotApi(request, response) {
       snapshot: snapshotActive
         ? { active: true, ready: snapshotReady, in: inSnapshot, capturedAt: voterSnapshotInfo?.capturedAt || null }
         : { active: false },
+      holding: holding ? { ok: holdingVerdict(holding) !== 'fail' } : null,
       races,
     });
     return;
@@ -9282,6 +9383,20 @@ async function handleBallotApi(request, response) {
     if (!inSnapshot) {
       sendJson(response, 403, { error: 'Voting is limited to wallets in the official holder snapshot.' });
       return;
+    }
+    const hold = await checkHoldingRule(elig.ethWallet);
+    const holdVerdict = holdingVerdict(hold);
+    if (holdVerdict === 'retry') {
+      sendJson(response, 503, { error: 'We couldn\'t read your wallet\'s history just now. Try again in a minute.' });
+      return;
+    }
+    if (holdVerdict === 'fail') {
+      db.recordEvent({ event: 'ballot.blocked', discordId: session.discord_id, ok: false, detail: { election: ELECTION_ID, reason: 'holding_rule', lowAt: hold.lowAt ? new Date(hold.lowAt).toISOString() : null } });
+      sendJson(response, 403, { error: `Voting needs at least 1 HCC NFT held without a break from ${holdingWindowLabel()}, in the wallet linked to your Highrise account.` });
+      return;
+    }
+    if (hold.status === 'unknown') {
+      db.recordEvent({ event: 'holding.unverified', discordId: session.discord_id, detail: { election: ELECTION_ID, at: 'ballot', reason: hold.reason } });
     }
     // 3 races and final votes — a low cap comfortably covers honest use.
     const wait = rateLimited(`ballot:${session.discord_id}`, 20, 60 * 60 * 1000);
@@ -9316,8 +9431,9 @@ async function handleBallotApi(request, response) {
     if (!choice) { sendJson(response, 400, { error: 'That choice isn\'t on this ballot.' }); return; }
 
     const receipt = crypto.randomBytes(5).toString('hex').toUpperCase();
-    // A voter may cast up to `seats` distinct picks in this race (the Member race
-    // elects 2; single-seat and confirmation races cap at 1).
+    // A voter may cast up to `maxPicks` distinct picks in this race: one in election 2's
+    // open race and in any confirmation ballot; June's Member race allowed two.
+    const maxPicks = ballotPicks(bracket, mode);
     const { row: saved, reason, count } = await db.castBallot({
       election: ELECTION_ID,
       discordId: session.discord_id,
@@ -9325,23 +9441,23 @@ async function handleBallotApi(request, response) {
       round: roundFor(bracket),
       choice,
       receipt,
-      maxPicks: seats,
+      maxPicks,
     });
     if (!saved) {
-      // seats === 1 → any rejection just means "already voted here". seats > 1 → tell
+      // One vote → any rejection just means "already voted here". More than one → tell
       // them whether it's a duplicate candidate or they're out of votes.
-      const msg = seats <= 1
+      const msg = maxPicks <= 1
         ? 'You already voted in this race — votes are final once cast.'
         : reason === 'duplicate'
           ? 'You already voted for that candidate — pick a different one for your other vote.'
-          : `You've used all ${seats} of your votes in this race.`;
+          : `You've used all ${maxPicks} of your votes in this race.`;
       sendJson(response, 409, { error: msg });
       return;
     }
 
     // Audit THAT a pick was cast (turnout traceability) — never the choice.
-    db.recordEvent({ event: 'ballot.cast', discordId: session.discord_id, detail: { election: ELECTION_ID, bracket, round: saved.round, mode, pick: count, seats } });
-    sendJson(response, 200, { ok: true, bracket, receipt: saved.receipt, castAt: saved.cast_at || null, picksRemaining: Math.max(0, seats - count) });
+    db.recordEvent({ event: 'ballot.cast', discordId: session.discord_id, detail: { election: ELECTION_ID, bracket, round: saved.round, mode, pick: count, seats, maxPicks } });
+    sendJson(response, 200, { ok: true, bracket, receipt: saved.receipt, castAt: saved.cast_at || null, picksRemaining: Math.max(0, maxPicks - count) });
     return;
   }
 
@@ -10320,6 +10436,23 @@ async function handleApplicationApi(request, response) {
       db.recordEvent({ event: 'application.submit_blocked', discordId: session.discord_id, ok: false, detail: { reason: 'applications_closed' } });
       sendJson(response, 403, { error: 'Applications are not open for submission yet.' });
       return;
+    }
+    // The 3-month holding rule, on a first submission (drafts and later edits skip it).
+    if (status === 'submitted' && !alreadySubmitted) {
+      const hold = await checkHoldingRule(elig.ethWallet);
+      const verdict = holdingVerdict(hold);
+      if (verdict === 'retry') {
+        sendJson(response, 503, { error: 'We couldn\'t read your wallet\'s history just now. Your draft is safe: try submitting again in a minute.' });
+        return;
+      }
+      if (verdict === 'fail') {
+        db.recordEvent({ event: 'application.submit_blocked', discordId: session.discord_id, ok: false, detail: { reason: 'holding_rule', lowAt: hold.lowAt ? new Date(hold.lowAt).toISOString() : null } });
+        sendJson(response, 403, { error: `Running needs at least 1 HCC NFT held without a break from ${holdingWindowLabel()}, in the wallet linked to your Highrise account. Moved your NFTs between your own wallets? Open a ticket and we'll check it by hand.` });
+        return;
+      }
+      if (hold.status === 'unknown') {
+        db.recordEvent({ event: 'holding.unverified', discordId: session.discord_id, detail: { election: ELECTION_ID, at: 'application', reason: hold.reason } });
+      }
     }
     const displayName = ballotName; // not editable by the candidate
     const pitch = String(body.pitch || '').trim().slice(0, APP_LIMITS.pitch);

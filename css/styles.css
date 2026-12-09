@@ -814,7 +814,7 @@ h1 .pop { color: var(--hr-primary); }
   animation-delay: calc(.07s * var(--i) + .15s);
 }
 .cb-card > * { position: relative; z-index: 1; }
-.cb-card[data-tier="single"] { --accent: var(--hr-primary);   --accent-soft: var(--hr-primary-25); }
+.cb-card[data-tier="single"], .cb-card[data-tier="open"] { --accent: var(--hr-primary);   --accent-soft: var(--hr-primary-25); }
 .cb-card[data-tier="mid"]    { --accent: var(--hr-secondary); --accent-soft: var(--hr-secondary-25); }
 .cb-card[data-tier="whale"]  { --accent: var(--hr-banana);    --accent-soft: var(--hr-banana-25); }
 /* Appointed: lavender for the two Pocket Worlds seats (matching the legend), mint for
@@ -4874,7 +4874,7 @@ button.gm-geo-name:focus-visible { outline: 2px solid var(--hr-primary); outline
   margin: 26px 0 8px; font-size: 1.05rem; color: var(--hr-fg-0);
 }
 .legal-body > p:first-child, .legal-body > h3:first-child { margin-top: 0; }
-.legal-body p { margin: 0 0 4px; color: var(--hr-fg-1); line-height: 1.6; }
+.legal-body p, .legal-body .legal-p { margin: 0 0 4px; color: var(--hr-fg-1); line-height: 1.6; }
 .legal-body ul { margin: 8px 0 4px; padding-left: 22px; }
 .legal-body li { margin: 4px 0; color: var(--hr-fg-1); line-height: 1.55; }
 .legal-body a { color: var(--hr-primary); }
@@ -5050,7 +5050,7 @@ footer { margin-top: 28px; }
 }
 .apply-member > * { position: relative; z-index: 1; }
 .apply-member .apply-aurora { z-index: 0; }
-.apply-member[data-tier="single"] { --accent: var(--hr-primary);   --accent-soft: var(--hr-primary-25); }
+.apply-member[data-tier="single"], .apply-member[data-tier="open"] { --accent: var(--hr-primary);   --accent-soft: var(--hr-primary-25); }
 .apply-member[data-tier="mid"]    { --accent: var(--hr-secondary); --accent-soft: var(--hr-secondary-25); }
 .apply-member[data-tier="whale"]  { --accent: var(--hr-banana);    --accent-soft: var(--hr-banana-25); }
 .apply-member.is-eligible {
@@ -8570,7 +8570,7 @@ a.trade-buy-btn { display: inline-flex; }
   animation-delay: calc(.1s * var(--i) + .15s);
 }
 .race-card > * { position: relative; z-index: 1; }
-.race-card[data-tier="single"] { --accent: var(--hr-primary);   --accent-soft: var(--hr-primary-25); }
+.race-card[data-tier="single"], .race-card[data-tier="open"] { --accent: var(--hr-primary);   --accent-soft: var(--hr-primary-25); }
 .race-card[data-tier="mid"]    { --accent: var(--hr-secondary); --accent-soft: var(--hr-secondary-25); }
 .race-card[data-tier="whale"]  { --accent: var(--hr-banana);    --accent-soft: var(--hr-banana-25); }
 .race-card:hover {
@@ -8735,6 +8735,50 @@ a.trade-buy-btn { display: inline-flex; }
 .race-card.is-past { background: rgba(0,0,0,.2); }
 .race-card.is-past .race-result { margin-top: 12px; }
 
+/* One open race (election 2 on): the card takes the full width, with its seats drawn
+   as four chairs on the right that light up when the results are in. */
+.race-grid.is-single { grid-template-columns: 1fr; }
+.race-grid.is-single .race-card {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 28px; align-items: start;
+  padding: 22px 24px 20px;
+}
+.race-grid.is-single .race-card > * { grid-column: 1; }
+/* An absolute child placed on grid lines would take that area as its box, so the glow
+   stays unplaced and keeps covering the whole card. */
+.race-grid.is-single .race-card > .race-card-glow { grid-column: auto; grid-row: auto; }
+.race-grid.is-single .race-card-top { justify-content: flex-start; gap: 12px; }
+.race-grid.is-single .race-card > .race-result { grid-column: 1 / -1; }
+.race-grid.is-single .race-card-glow { background: radial-gradient(60% 90% at 85% 10%, var(--accent-soft), transparent 70%); }
+.race-seats {
+  grid-column: 2 !important; grid-row: 1 / span 4; align-self: center;
+  display: flex; gap: 12px; padding: 6px 2px;
+}
+.race-seats i {
+  position: relative; display: block; width: 50px; height: 60px;
+  border-radius: 16px 16px 9px 9px;
+  background: linear-gradient(180deg, rgba(255,255,255,.07), rgba(255,255,255,.02));
+  border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.12);
+  opacity: 0; transform: translateY(10px) scale(.92);
+  animation: apply-rise .5s cubic-bezier(.2,.7,.2,1) forwards;
+  animation-delay: calc(.35s + .09s * var(--k));
+}
+.race-seats i::after {
+  content: ''; position: absolute; left: 7px; right: 7px; bottom: 7px; height: 12px;
+  border-radius: 6px; background: color-mix(in srgb, var(--accent) 22%, transparent);
+}
+.race-seats i.is-filled {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 45%, transparent), var(--accent-soft));
+  border-color: var(--accent);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.25), 0 0 22px var(--accent-soft);
+}
+.race-seats i.is-filled::after { background: var(--accent); }
+@media (max-width: 760px) {
+  .race-grid.is-single .race-card { grid-template-columns: 1fr; }
+  .race-seats { grid-column: 1 !important; grid-row: auto; margin-top: 16px; gap: 10px; }
+  .race-seats i { width: 42px; height: 50px; }
+}
+
 @media (max-width: 560px) {
   .race-grid { grid-template-columns: 1fr; }
   .race-head { flex-direction: column; }
@@ -8748,6 +8792,7 @@ a.trade-buy-btn { display: inline-flex; }
 }
 @media (prefers-reduced-motion: reduce) {
   .race-card { opacity: 1; transform: none; animation: none !important; }
+  .race-seats i { opacity: 1; transform: none; animation: none !important; }
   .race-status.is-open .race-status-dot { animation: none !important; }
   .race-tl-step { opacity: 1; transform: none; animation: none !important; }
   .race-tl-step.is-now .race-tl-dot { animation: none !important; }
@@ -8790,7 +8835,7 @@ a.trade-buy-btn { display: inline-flex; }
   animation-delay: calc(.1s * var(--i) + .15s);
 }
 .ballot-race > * { position: relative; z-index: 1; }
-.ballot-race[data-tier="single"] { --accent: var(--hr-primary);   --accent-soft: var(--hr-primary-25); }
+.ballot-race[data-tier="single"], .ballot-race[data-tier="open"] { --accent: var(--hr-primary);   --accent-soft: var(--hr-primary-25); }
 .ballot-race[data-tier="mid"]    { --accent: var(--hr-secondary); --accent-soft: var(--hr-secondary-25); }
 .ballot-race[data-tier="whale"]  { --accent: var(--hr-banana);    --accent-soft: var(--hr-banana-25); }
 .ballot-race::before {
@@ -9217,7 +9262,7 @@ a.trade-buy-btn { display: inline-flex; }
   transition: transform .25s, border-color .25s, box-shadow .25s;
 }
 .vote-card > * { position: relative; z-index: 1; }
-.vote-card[data-tier="single"] { --accent: var(--hr-primary);   --accent-soft: var(--hr-primary-25); }
+.vote-card[data-tier="single"], .vote-card[data-tier="open"] { --accent: var(--hr-primary);   --accent-soft: var(--hr-primary-25); }
 .vote-card[data-tier="mid"]    { --accent: var(--hr-secondary); --accent-soft: var(--hr-secondary-25); }
 .vote-card[data-tier="whale"]  { --accent: var(--hr-banana);    --accent-soft: var(--hr-banana-25); }
 .vote-card:hover { transform: translateY(-2px); border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
@@ -9248,7 +9293,7 @@ a.trade-buy-btn { display: inline-flex; }
   font-family: var(--hr-sans); font-weight: 800; font-size: 13px; color: var(--hr-fg-2);
   transition: color .2s, border-color .2s, background .2s, box-shadow .2s;
 }
-.vote-seat-tab[data-tier="single"] { --accent: var(--hr-primary);   }
+.vote-seat-tab[data-tier="single"], .vote-seat-tab[data-tier="open"] { --accent: var(--hr-primary);   }
 .vote-seat-tab[data-tier="mid"]    { --accent: var(--hr-secondary); }
 .vote-seat-tab[data-tier="whale"]  { --accent: var(--hr-banana);    }
 .vote-seat-tab:hover { color: var(--hr-fg-0); border-color: var(--hr-line-strong); }
@@ -9297,7 +9342,7 @@ a.trade-buy-btn { display: inline-flex; }
 .vote-profile-actions { margin-bottom: 16px; }
 .vote-profile-actions .apply-btn-ghost { margin-top: 0; }
 .vote-profile { --accent: var(--hr-primary); --accent-soft: var(--hr-primary-25); }
-.vote-profile[data-tier="single"] { --accent: var(--hr-primary);   --accent-soft: var(--hr-primary-25); }
+.vote-profile[data-tier="single"], .vote-profile[data-tier="open"] { --accent: var(--hr-primary);   --accent-soft: var(--hr-primary-25); }
 .vote-profile[data-tier="mid"]    { --accent: var(--hr-secondary); --accent-soft: var(--hr-secondary-25); }
 .vote-profile[data-tier="whale"]  { --accent: var(--hr-banana);    --accent-soft: var(--hr-banana-25); }
 .vote-profile-head { display: flex; align-items: center; gap: 14px; margin-bottom: 14px; }
