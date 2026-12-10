@@ -9,7 +9,7 @@ import { skForm } from './skeletons.js';
 let mo = null;
 import('./motion.js').then(m => { mo = m; }, () => {});
 
-const QUESTIONS = ['theme', 'exclusive', 'gen2', 'represent', 'seat', 'improve', 'gap', 'growth', 'track'];
+const QUESTIONS = ['theme', 'exclusive', 'gen2', 'welcome', 'role', 'improve', 'gap', 'growth', 'track'];
 const CONSENTS  = ['seat', 'publish', 'hold'];
 const LIMITS    = { displayName: 40, pitch: 240, answer: 1200 };
 const BRACKET_KEY = { open: 'apply.bracket.open', single: 'apply.bracket.single', mid: 'apply.bracket.mid', whale: 'apply.bracket.whale' };

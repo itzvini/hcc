@@ -35,7 +35,7 @@ let mode = 'quiz';        // 'quiz' (questionnaire) | 'results' (matches) | 'pro
 const TIER_KEY = { open: 'apply.tier.open', single: 'apply.tier.member', mid: 'apply.tier.patron', whale: 'apply.tier.icon' };
 // Group matches by race. Election 2 has one ('open'); June's three stay for old data.
 const RACE_ORDER = ['open', 'single', 'mid', 'whale'];
-const QUESTION_IDS = ['theme', 'exclusive', 'gen2', 'represent', 'seat', 'improve', 'gap', 'growth', 'track']; // open-question order (mirrors server)
+const QUESTION_IDS = ['theme', 'exclusive', 'gen2', 'welcome', 'role', 'improve', 'gap', 'growth', 'track']; // open-question order (mirrors server)
 
 function esc(s) {
   return String(s ?? '').replace(/[&<>"']/g, c =>

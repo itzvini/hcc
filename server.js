@@ -9044,7 +9044,7 @@ async function computeElectionResults() {
 
 // Open questions for the self-nomination form: where the candidate stands, then the club,
 // then their record. Ids must match js/application.js and js/vote.js.
-const APPLICATION_QUESTIONS = ['theme', 'exclusive', 'gen2', 'represent', 'seat', 'improve', 'gap', 'growth', 'track'];
+const APPLICATION_QUESTIONS = ['theme', 'exclusive', 'gen2', 'welcome', 'role', 'improve', 'gap', 'growth', 'track'];
 const APP_LIMITS = { displayName: 40, pitch: 240, answer: 1200 };
 
 // How the form changed after each election, so a past candidate who starts from their
@@ -9054,12 +9054,13 @@ const APP_LIMITS = { displayName: 40, pitch: 240, answer: 1200 };
 // says nothing about the new one. Add an entry whenever a term rewrites the form.
 const FORM_CHANGES_AFTER = {
   // June 2026 → term two: the Council went from deciding to advising, and the open
-  // questions went from "what would you do" to "where do you stand". `theme`, `gen2`,
-  // `represent` and `seat` kept their topic under new wording; `value`, `roadmap` and
-  // `communication` were dropped, so their answers don't carry; `exclusive`, `improve`,
-  // `gap` and `growth` are new. `mandate` went from "expand its decision-making power" to
-  // "weigh in on every big call".
-  1: { reworded: ['theme', 'gen2', 'represent', 'seat'], restated: ['mandate'] },
+  // questions went from "what would you do" to "where do you stand". `theme` and `gen2`
+  // kept their topic under new wording. `represent` and `seat` changed meaning, so they
+  // became `welcome` and `role` and their old answers don't carry; neither do `value`,
+  // `roadmap` and `communication`, which were dropped. `exclusive`, `improve`, `gap` and
+  // `growth` are new. `mandate` went from "expand its decision-making power" to "weigh in
+  // on every big call".
+  1: { reworded: ['theme', 'gen2'], restated: ['mandate'] },
 };
 
 // The newest earlier application with anything in it, cut down to what the current
