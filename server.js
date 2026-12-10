@@ -37,7 +37,6 @@ const imxArchive = require('./lib/imx-archive');        // pre-migration (StarkE
 const { computeEligibility, BRACKETS, ELECTION_ID } = require('./lib/eligibility');
 const { PROPOSITIONS, PROPOSITION_IDS } = require('./lib/propositions');
 const { POLLS, pollStatus, publicRefs } = require('./lib/polls');
-const derive = require('./lib/derive-positions');
 const annTranslate = require('./lib/announcement-translate'); // posts in the site's other languages
 
 // Treat common truthy spellings (1/true/yes/on, case- and whitespace-insensitive) as
@@ -9043,9 +9042,9 @@ async function computeElectionResults() {
   });
 }
 
-// Draft open questions for the self-nomination form (owner will refine the copy;
-// these ids must match the front-end in js/application.js).
-const APPLICATION_QUESTIONS = ['track', 'theme', 'gen2', 'value', 'roadmap', 'communication', 'represent', 'seat'];
+// Open questions for the self-nomination form: where the candidate stands, then the club,
+// then their record. Ids must match js/application.js and js/vote.js.
+const APPLICATION_QUESTIONS = ['theme', 'exclusive', 'gen2', 'represent', 'seat', 'improve', 'gap', 'growth', 'track'];
 const APP_LIMITS = { displayName: 40, pitch: 240, answer: 1200 };
 
 // How the form changed after each election, so a past candidate who starts from their
@@ -9054,11 +9053,13 @@ const APP_LIMITS = { displayName: 40, pitch: 240, answer: 1200 };
 // second read. A restated proposition drops its stance: a stance on the old statement
 // says nothing about the new one. Add an entry whenever a term rewrites the form.
 const FORM_CHANGES_AFTER = {
-  // June 2026 → term two: the Council went from deciding to advising. `theme` went from
-  // "helps decide" to "gives feedback"; `seat` was rewritten around Pocket Worlds having
-  // the final call; `mandate` went from "expand its decision-making power" to "weigh in
-  // on every big call". The other edits were spelling and punctuation.
-  1: { reworded: ['theme', 'seat'], restated: ['mandate'] },
+  // June 2026 → term two: the Council went from deciding to advising, and the open
+  // questions went from "what would you do" to "where do you stand". `theme`, `gen2`,
+  // `represent` and `seat` kept their topic under new wording; `value`, `roadmap` and
+  // `communication` were dropped, so their answers don't carry; `exclusive`, `improve`,
+  // `gap` and `growth` are new. `mandate` went from "expand its decision-making power" to
+  // "weigh in on every big call".
+  1: { reworded: ['theme', 'gen2', 'represent', 'seat'], restated: ['mandate'] },
 };
 
 // The newest earlier application with anything in it, cut down to what the current
@@ -10430,40 +10431,10 @@ async function handleApplicationApi(request, response) {
   // Discord name only if the Highrise profile is unavailable. Never taken from the client.
   const ballotName = (session.profile?.highriseName || session.profile?.serverName || session.profile?.username || '').slice(0, APP_LIMITS.displayName);
 
+  // Only the bare path. The router matches by prefix, so without this a POST to an old
+  // sub-route (the AI draft, gone since term two) would save its body as the application.
   const pathname = request.url.split('?')[0];
-
-  // AI-draft positions from the candidate's current answers (review-before-save).
-  if (pathname === '/api/application/derive') {
-    if (request.method !== 'POST') { sendJson(response, 405, { error: 'Method not allowed.' }); return; }
-    if (!applicationWindowOpenFor(elig.bracket)) {
-      // Outside the window, only a submitted candidate who can still edit (i.e.
-      // voting hasn't begun) keeps the AI draft — it exists to polish their live profile.
-      const existing = await db.getApplication(session.discord_id, ELECTION_ID);
-      if (!(existing?.status === 'submitted' && applicationEditableFor(elig.bracket))) {
-        sendJson(response, 403, { error: 'Applications are not open yet.' });
-        return;
-      }
-    }
-    if (!elig.canRun) { sendJson(response, 403, { error: 'You are not eligible to run for a seat.' }); return; }
-    if (!derive.isConfigured()) { sendJson(response, 503, { error: 'AI drafting is not configured.' }); return; }
-    // Rate limit the paid AI endpoint per user (cost / abuse protection).
-    const wait = rateLimited(`derive:${session.discord_id}`, 20, 60 * 60 * 1000);
-    if (wait) { sendJson(response, 429, { error: 'Too many AI drafts. Try again later.' }, { 'Retry-After': String(wait) }); return; }
-
-    let body;
-    try { body = await readJsonBody(request); }
-    catch (err) { sendJson(response, err.statusCode || 400, { error: err.message }); return; }
-
-    const answers = {};
-    for (const id of APPLICATION_QUESTIONS) {
-      const v = body.answers && typeof body.answers[id] === 'string' ? body.answers[id] : '';
-      answers[id] = v.trim().slice(0, APP_LIMITS.answer);
-    }
-    const positions = await derive.derivePositions(answers);
-    db.recordEvent({ event: 'application.derive', discordId: session.discord_id, detail: { answered: Object.values(answers).filter(Boolean).length } });
-    sendJson(response, 200, { positions });
-    return;
-  }
+  if (pathname !== '/api/application') { sendJson(response, 404, { error: 'Not found.' }); return; }
 
   if (request.method === 'GET') {
     const application = await db.getApplication(session.discord_id, ELECTION_ID);

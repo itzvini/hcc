@@ -9,7 +9,7 @@ import { skForm } from './skeletons.js';
 let mo = null;
 import('./motion.js').then(m => { mo = m; }, () => {});
 
-const QUESTIONS = ['track', 'theme', 'gen2', 'value', 'roadmap', 'communication', 'represent', 'seat'];
+const QUESTIONS = ['theme', 'exclusive', 'gen2', 'represent', 'seat', 'improve', 'gap', 'growth', 'track'];
 const CONSENTS  = ['seat', 'publish', 'hold'];
 const LIMITS    = { displayName: 40, pitch: 240, answer: 1200 };
 const BRACKET_KEY = { open: 'apply.bracket.open', single: 'apply.bracket.single', mid: 'apply.bracket.mid', whale: 'apply.bracket.whale' };
@@ -245,11 +245,9 @@ function setPosition(root, id, pos) {
   if (rationale) rationale.value = pos?.rationale || '';
 }
 
-// VAA positions: a 1-5 scale + optional rationale per proposition, with an
-// "AI-draft from my answers" button. Statement text comes from i18n (prop.<id>).
+// VAA positions: a 1-5 scale + optional rationale per proposition. Statement text
+// comes from i18n (prop.<id>).
 function positionsSection(data) {
-  const isUpdate = data.application?.status === 'submitted';
-  const open = isUpdate ? data.canEdit !== false : data.applicationsOpen !== false;
   const saved = (data.application && data.application.positions) || {};
   const rows = (data.propositions || []).map(p => {
     const cur = saved[p.id] || {};
@@ -269,10 +267,6 @@ function positionsSection(data) {
   return `
     <div class="appf-divider"><span>${esc(t('app.positions.title'))}</span></div>
     <p class="appf-hint">${esc(t('app.positions.intro'))}</p>
-    <div class="vaa-derive">
-      <button class="appf-ai-btn" type="button" id="app-derive" ${open ? '' : 'disabled'} title="${open ? '' : esc(t('app.closed.note'))}">✨ <span class="appf-ai-label">${esc(t('app.derive'))}</span></button>
-      <span class="appf-hint">${esc(open ? t('app.derive.hint') : t('app.closed.note'))}</span>
-    </div>
     <div class="vaa-props">${rows}</div>`;
 }
 
@@ -281,7 +275,7 @@ function formView(data) {
   const answers = app.answers || {};
   const isUpdate = app.status === 'submitted';  // editing a live candidacy, not drafting
   // First submissions unlock with the candidacy window; edits to a live candidacy
-  // stay open until voting begins. The AI draft follows the same gate (so does the server).
+  // stay open until voting begins.
   const open = isUpdate ? data.canEdit !== false : data.applicationsOpen !== false;
   const bracketLabel = data.bracket ? t(BRACKET_KEY[data.bracket]) : '';
   const draftBadge = app.status === 'draft' && app.updatedAt
@@ -510,45 +504,6 @@ export async function openApplication(container, onBack) {
         showMsg('ok', t('app.saved'));
       }
     };
-
-    // AI-draft positions from the open answers (candidate reviews/edits after).
-    const deriveBtn = container.querySelector('#app-derive');
-    deriveBtn?.addEventListener('click', async () => {
-      const label = deriveBtn.querySelector('.appf-ai-label');
-      const orig = label?.textContent;
-      container.querySelectorAll('button').forEach(b => (b.disabled = true));
-      if (label) label.textContent = t('app.deriving');
-      try {
-        const res = await fetch('/api/application/derive', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ answers: collect().answers }),
-        });
-        const out = await res.json().catch(() => ({}));
-        if (res.ok && Array.isArray(out.positions)) {
-          for (const p of out.positions) {
-            const el = container.querySelector(`.vaa-prop[data-prop="${p.id}"]`);
-            if (!el) continue;
-            const radio = el.querySelector(`input[value="${p.stance}"]`);
-            if (radio) radio.checked = true;
-            const r = el.querySelector('.vaa-rationale');
-            if (r && !r.value) r.value = p.rationale || '';
-          }
-          // The AI just set every stance, so none of them is the reused one any more.
-          if (data.reuse) {
-            const now = collect().positions;
-            data.reuse.filled = data.reuse.filled.filter(k => !k.startsWith('pos:'));
-            data.reuse.restated = data.reuse.restated.filter(id => !now[id]);
-            paintReuseFlags(container, data);
-          }
-          showMsg('ok', t('app.derived.ok'));
-        } else {
-          showMsg('error', out.error || t('app.err.generic'));
-        }
-      } catch { showMsg('error', t('app.err.generic')); }
-      container.querySelectorAll('button').forEach(b => (b.disabled = false));
-      if (label && orig) label.textContent = orig;
-    });
 
     container.querySelector('#app-save')?.addEventListener('click', () => save('draft'));
     container.querySelector('#app-submit')?.addEventListener('click', () => save('submitted'));

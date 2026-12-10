@@ -9472,17 +9472,6 @@ textarea.appf-input { resize: vertical; min-height: 92px; line-height: 1.5; }
 .appf-consent input { margin-top: 2px; width: 17px; height: 17px; accent-color: var(--accent); flex: 0 0 auto; cursor: pointer; }
 
 /* VAA positions */
-.appf-ai-btn {
-  cursor: pointer; border: none; display: inline-flex; align-items: center; gap: 7px;
-  padding: 10px 18px; border-radius: var(--hr-radius-pill);
-  background: linear-gradient(90deg, var(--hr-secondary), var(--hr-primary));
-  color: var(--hr-on-primary); font-family: var(--hr-sans); font-weight: 800; font-size: 14px;
-  box-shadow: 0 6px 20px var(--hr-secondary-25);
-  transition: transform .18s cubic-bezier(.2,.7,.2,1), filter .18s;
-}
-.appf-ai-btn:hover { transform: translateY(-2px); filter: brightness(1.06); }
-.appf-ai-btn[disabled] { opacity: .6; cursor: not-allowed; transform: none; }
-.vaa-derive { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin: 6px 0 18px; }
 
 .vaa-props { display: flex; flex-direction: column; gap: 14px; }
 .vaa-prop { padding: 16px; border-radius: var(--hr-radius-lg); background: rgba(0,0,0,.22); border: 1px solid var(--hr-line); }

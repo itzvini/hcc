@@ -1341,11 +1341,9 @@ retry; history that doesn't add up is let through and logged as `holding.unverif
 ticket.
 
 **Self-nomination.** `POST /api/application` saves a candidate's draft and submission
-(short pitch, questionnaire answers, and a stance per VAA position). `POST
-/api/application/derive` optionally drafts those stances from the candidate's own
-answers with an AI assistant (OpenAI, strict JSON schema — see
-[lib/derive-positions.js](lib/derive-positions.js)); the candidate reviews and edits
-every line before submitting. Final submission is gated by the candidacy window (see
+(short pitch, questionnaire answers, and a stance per VAA position). The candidate sets
+every stance by hand: the AI draft from election 1 was taken out for term two. Final
+submission is gated by the candidacy window (see
 "Elections and their schedule" below).
 A submitted application can be edited (full validation re-runs) until voting begins —
 through the candidacy window and the quiet period after it. It always stays submitted —
@@ -1505,10 +1503,9 @@ Required env vars (see `.env`):
   same rule. Local testing can seed the snapshot with `VOTER_SNAPSHOT_SEED=<csv
   wallets>` (honored only when the gitignored dev-login helper is present — inert in
   production).
-- `OPENAI_API_KEY` — enables AI-assisted position drafting on the self-nomination form,
-  and translates each announcement into the site's six other languages when the bot
-  delivers it (`lib/announcement-translate.js`). Optional; without it the form still works,
-  candidates just fill in stances themselves, and announcements show in English.
+- `OPENAI_API_KEY` — translates each announcement into the site's six other languages
+  when the bot delivers it (`lib/announcement-translate.js`). Optional; without it
+  announcements show in English.
   `OPENAI_MODEL` overrides the default (`gpt-5.4-mini`); `ANNOUNCEMENTS_TRANSLATE_MODEL`
   overrides it for translations only. `ANNOUNCEMENTS_TRANSLATE=off` turns translation off,
   for a local run against the live database that shouldn't spend API calls.
