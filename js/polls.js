@@ -1,4 +1,4 @@
-import { t, getCurrentLang } from './i18n.js';
+import { t, getCurrentLang, appPath } from './i18n.js';
 import { skPolls } from './skeletons.js';
 import { DISCORD_SVG } from './apply.js';
 
@@ -56,7 +56,7 @@ function fmtDateTime(iso) {
 // callback returns to /polls when the sign-in started here).
 function authError() {
   const code = new URLSearchParams(location.search).get('auth');
-  if (!code || !location.pathname.startsWith('/polls')) return '';
+  if (!code || !appPath().startsWith('/polls')) return '';
   const key = { denied: 'apply.err.denied', state: 'apply.err.state', failed: 'apply.err.failed', highrise: 'apply.err.highrise' }[code]
     || 'apply.err.failed';
   return `<div class="apply-alert" role="alert"><span aria-hidden="true">⚠</span><span>${esc(t(key))}</span></div>`;

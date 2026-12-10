@@ -1,4 +1,4 @@
-import { t, getCurrentLang } from './i18n.js';
+import { t, getCurrentLang, appPath, langHref } from './i18n.js';
 import { skFeed } from './skeletons.js';
 import { DISCORD_SVG } from './apply.js';
 
@@ -434,7 +434,7 @@ function singleView(d) {
   // Older than the feed's window, but the server found it. No neighbours to offer, since
   // the posts either side of it are not loaded either.
   if (at < 0 && single && String(single.id) === String(openId) && hasRenderable(single)) {
-    if (location.pathname !== permalink(single)) history.replaceState(null, '', permalink(single));
+    if (appPath() !== permalink(single)) history.replaceState(null, '', permalink(single));
     return `
       <div class="ann-topbar" data-reveal>
         <a class="ann-back" href="/announcements">${esc(t('ann.back'))}</a>
@@ -456,7 +456,7 @@ function singleView(d) {
   // Land the readable address in the bar, whichever form was asked for: a bare id, or a
   // slug from before the post was edited. The id resolved it either way.
   const canonical = permalink(a);
-  if (location.pathname !== canonical) history.replaceState(null, '', canonical);
+  if (appPath() !== canonical) history.replaceState(null, '', canonical);
   // The feed is newest first, so the one before this in the list is the newer post.
   const newer = list[at - 1];
   const older = list[at + 1];
@@ -488,9 +488,10 @@ function errorView() {
 
 function bind(el) {
   el.querySelector('#ann-retry')?.addEventListener('click', () => loadAnnouncements(true));
-  // Copy the whole address, not the path: what gets pasted has to work in Discord.
+  // Copy the whole address, not the path: what gets pasted has to work in Discord. It
+  // keeps the language tag, so the post opens in the language it was copied in.
   el.querySelectorAll('.ann-copy').forEach(btn => btn.addEventListener('click', async () => {
-    const url = location.origin + btn.dataset.copy;
+    const url = location.origin + langHref(btn.dataset.copy);
     try {
       await navigator.clipboard.writeText(url);
       btn.textContent = t('ann.copied');

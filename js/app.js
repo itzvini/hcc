@@ -24,6 +24,79 @@ function lazy(path) {
   });
 }
 
+// Language tags in the address. /pt/trade is the trade page in Portuguese, an address with
+// no tag is English, and the tag is the only thing that picks the language (js/i18n.js
+// reads it). The router works on addresses without the tag, so the tag is handled here at
+// the edges: every address the site writes keeps the tag on screen, every site link on the
+// page carries it (a copied or middle-clicked link opens in the same language), and the
+// switcher swaps it. Same list as js/i18n.js and server.js; keep the three in step.
+const LANG_TAG = /^\/(pt|es|ru|fr|de|tr)(?=\/|$)/;
+const tagOf = pathname => (LANG_TAG.exec(pathname) || [''])[0];   // '/pt', or '' for English
+const untag = href => {
+  const rest = String(href).replace(LANG_TAG, '');
+  return rest.startsWith('/') ? rest : `/${rest}`;
+};
+const retag = (href, tag) => tag + untag(href);                   // '/' in Portuguese is '/pt/'
+// The page on screen, without its tag: what route() and the comparisons below read.
+const here = () => untag(location.pathname);
+
+// Every pushState and replaceState on the site, from any module, keeps the tag of the page
+// on screen. The switcher is the one writer that changes it, and it goes through the
+// original, kept here.
+const replaceAddress = history.replaceState.bind(history);
+for (const name of ['pushState', 'replaceState']) {
+  const write = history[name].bind(history);
+  history[name] = (state, unused, url) => {
+    let u = null;
+    try { if (url != null) u = new URL(url, location.href); } catch { /* the browser's call to make */ }
+    if (!u || u.origin !== location.origin) return write(state, unused, url);
+    return write(state, unused, retag(u.pathname, tagOf(location.pathname)) + u.search + u.hash);
+  };
+}
+
+// The first part of every page address: the same list server.js serves the page for. A
+// link to anything else (a file, an API) is the same in every language and keeps its href.
+const PAGE_ROOTS = new Set(['club', 'announcements', 'council', 'apply', 'polls', 'roadmap',
+  'collections', 'guides', 'perks', 'holders', 'market', 'trade', 'profile', 'changelog',
+  'contribute', 'terms', 'privacy']);
+// Sign-in and sign-out come back to the page named in ?return=, the vote page when none is
+// named, so that page keeps the tag too.
+const AUTH_LINK = /^\/api\/auth\/(?:discord\/login|logout)$/;
+function tagLink(a, tag) {
+  const raw = a.getAttribute('href');
+  if (!raw || raw[0] !== '/' || raw[1] === '/' || raw[1] === '\\') return;
+  // English pages write English links; only a stray tag or a sign-in link needs a look.
+  if (!tag && !LANG_TAG.test(raw) && !raw.startsWith('/api/auth/')) return;
+  let u;
+  try { u = new URL(raw, location.origin); } catch { return; }
+  let next;
+  if (AUTH_LINK.test(u.pathname)) {
+    const back = u.searchParams.get('return');
+    if (!tag && !back) return;
+    u.searchParams.set('return', retag(back || '/council/vote', tag));
+    next = u.pathname + u.search + u.hash;
+  } else {
+    const root = untag(u.pathname).split('/')[1];
+    if (root && !PAGE_ROOTS.has(root)) return;
+    next = retag(u.pathname, tag) + u.search + u.hash;
+  }
+  if (next !== raw) a.setAttribute('href', next);
+}
+function tagLinks(scope, tag = tagOf(location.pathname)) {
+  if (scope.matches?.('a[href^="/"]')) tagLink(scope, tag);
+  scope.querySelectorAll?.('a[href^="/"]').forEach(a => tagLink(a, tag));
+}
+// Modules write their links as English addresses; each one is tagged as it lands, before
+// the page paints, so nobody can click or copy it untagged.
+new MutationObserver(records => {
+  const tag = tagOf(location.pathname);
+  for (const r of records) {
+    if (r.type === 'attributes') { if (r.target.localName === 'a') tagLink(r.target, tag); }
+    else for (const n of r.addedNodes) if (n.nodeType === 1) tagLinks(n, tag);
+  }
+}).observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['href'] });
+tagLinks(document);
+
 // i18n is the one dependency the shell calls synchronously (t(), when it labels the
 // compact mobile nav), so it keeps a live binding instead. Until it lands — or if it
 // never does — t() echoes the key back, which selectTab() already reads as "keep the
@@ -99,32 +172,43 @@ const { initSafety, rerenderSafety } = lazy('./safety.js');
 const { initRegionPick, rerenderRegionPick } = lazy('./region-pick.js');
 const { rerenderProfile } = lazy('./profile.js');
 
-// Language switcher — re-render dynamic views after language change
+// Language switcher: the address first, then the words, since the tag is the language (see
+// LANG_TAG). Replaced, not pushed: the same page in another language is not a step Back
+// should walk through.
+function switchLanguage(lang) {
+  const tag = lang === 'en' ? '' : `/${lang}`;
+  replaceAddress(history.state, '', retag(location.pathname, tag) + location.search + location.hash);
+  tagLinks(document, tag);
+  return setLanguage(lang).then(rerenderAll);
+}
+
+// Re-render dynamic views after a language change
+function rerenderAll() {
+  rerenderChangelog();
+  rerenderMarket();
+  rerenderHolders();
+  rerenderApply();
+  rerenderElection();
+  rerenderBallot();
+  rerenderVote();
+  rerenderMarketplace();
+  rerenderPolls();
+  rerenderAnnouncements();
+  rerenderGen2();
+  rerenderCollections();
+  rerenderTraits();
+  rerenderCodex();
+  rerenderSearch();
+  if (glossaryPainted) renderGlossary();
+  rerenderGuideDemos();
+  rerenderCouncilBoard();
+  rerenderPerks();
+  rerenderSafety();
+  rerenderRegionPick();
+  rerenderProfile();
+}
 document.querySelectorAll('.lang-btn').forEach(btn => {
-  btn.addEventListener('click', () => setLanguage(btn.dataset.lang).then(() => {
-    rerenderChangelog();
-    rerenderMarket();
-    rerenderHolders();
-    rerenderApply();
-    rerenderElection();
-    rerenderBallot();
-    rerenderVote();
-    rerenderMarketplace();
-    rerenderPolls();
-    rerenderAnnouncements();
-    rerenderGen2();
-    rerenderCollections();
-    rerenderTraits();
-    rerenderCodex();
-    rerenderSearch();
-    if (glossaryPainted) renderGlossary();
-    rerenderGuideDemos();
-    rerenderCouncilBoard();
-    rerenderPerks();
-    rerenderSafety();
-    rerenderRegionPick();
-    rerenderProfile();
-  }));
+  btn.addEventListener('click', () => switchLanguage(btn.dataset.lang));
   btn.addEventListener('click', () => setDrawer(false));
 });
 
@@ -293,7 +377,7 @@ function selectTab(name, updateUrl = true) {
   // Leaving for another part of the site has to hand that name back, or a member who wandered
   // off from Sell is still looking at a tab labelled Sell.
   if (name !== 'trade' && tradeLoaded) restoreTradeTitle();
-  if (updateUrl && location.pathname !== urlFor(name)) history.pushState(null, '', urlFor(name));
+  if (updateUrl && here() !== urlFor(name)) history.pushState(null, '', urlFor(name));
   const panel = document.getElementById(`panel-${name}`);
   if (panel) linkGlossaryTerms(panel);
 }
@@ -692,7 +776,8 @@ function urlFor(name, sub) {
 }
 
 function route(pathname) {
-  const segs = pathname.split('/').filter(Boolean);
+  // The page, whatever language it's in: /pt/trade routes as /trade.
+  const segs = untag(pathname).split('/').filter(Boolean);
   let tab = ROUTE_TABS.includes(segs[0]) ? segs[0] : 'club';
   let sub = segs[1] && /^[a-z0-9-]+$/.test(segs[1]) ? segs[1] : null;
   if (tab === 'apply') {
@@ -799,6 +884,10 @@ function route(pathname) {
 
 // Back/forward navigation. Back is a page change like any other, played in reverse.
 window.addEventListener('popstate', () => {
+  // An entry from before a language switch carries the old tag, and the tag is the language.
+  tagLinks(document);
+  const lang = tagOf(location.pathname).slice(1) || 'en';
+  if (i18n && lang !== i18n.getCurrentLang()) setLanguage(lang).then(rerenderAll);
   const from = document.body.dataset.tab;
   withMorph(() => route(location.pathname), { kind: from ? 'page' : 'view', dir: 'back' });
 });
@@ -810,16 +899,19 @@ window.addEventListener('popstate', () => {
 // straight at them. Without this they fall through to the browser: a full reload and a
 // white flash on the way to a page the app could have painted in place.
 const MARKET_SUBS = new Set([...TRADE_VIEWS, 'add-funds', 'cash-out']);
+// Links carry a language tag (/pt/trade/sell), so the prefix is read off the page address.
+const IN_PAGE_PREFIXES = ['/collections/', '/trade/', '/announcements', '/guides/'];
 document.addEventListener('click', event => {
-  const link = event.target.closest && event.target.closest(
-    'a[href^="/collections/"], a[href^="/trade/"], a[href^="/announcements"], a[href^="/guides/"]');
+  const link = event.target.closest && event.target.closest('a[href^="/"]');
   if (!link) return;
+  const path = untag(link.getAttribute('href').split(/[?#]/)[0]);
+  if (!IN_PAGE_PREFIXES.some(p => path.startsWith(p))) return;
   if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
   // Already handled: the search boxes cancel the click and route it themselves, because a
   // result can be any address on the site rather than one of the three prefixes above.
   // Without this a codex result found through search pushed two history entries.
   if (event.defaultPrevented) return;
-  const segs = link.getAttribute('href').split('?')[0].split('/').filter(Boolean);
+  const segs = path.split('/').filter(Boolean);
   if (segs[0] === 'announcements') {
     // Nothing to check: the tab handles its own addresses, including the feed itself.
   } else if (segs[0] === 'trade') {
@@ -860,7 +952,7 @@ document.addEventListener('click', event => {
 function gotoSearchResult(href) {
   document.querySelectorAll('dialog[open]').forEach(d => d.close());
   if (document.body.classList.contains('trade-modal-open')) closeTradeModal();
-  if (href !== location.pathname + location.search) history.pushState(null, '', href);
+  if (untag(href) !== here() + location.search) history.pushState(null, '', href);
   withMorph(() => { route(href.split('?')[0]); scrollPageTop(); }, { kind: 'page', dir: 'forward' });
 }
 initSearchPalette(gotoSearchResult);

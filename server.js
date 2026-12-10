@@ -7980,8 +7980,15 @@ const RETURN_PATHS = new Set(['/council/vote', '/polls', '/trade']);
 // Validate an untrusted return target against the allowlist; anything else falls back
 // to the Council vote page. Shared by login (reads it from the round-trip cookie) and
 // logout (reads it straight from the ?return= query param).
+// A return page may carry a language tag (/pt/polls), so a reader signs in and comes back
+// in the language they left in. The page under the tag must still be on the list.
+function isReturnPath(raw) {
+  const s = String(raw || '');
+  const lang = langOfPath(s);
+  return RETURN_PATHS.has(lang ? s.slice(lang.length + 1) : s);
+}
 function safeReturnPath(raw) {
-  return RETURN_PATHS.has(raw) ? raw : '/council/vote';
+  return isReturnPath(raw) ? raw : '/council/vote';
 }
 function returnPathFrom(cookies) {
   return safeReturnPath(cookies?.[RETURN_COOKIE]);
@@ -8088,7 +8095,7 @@ async function handleAuthApi(request, response, url) {
     const { location, stateCookie } = auth.buildLoginRedirect(request);
     const wanted = url.searchParams.get('return') || '';
     const secure = auth.isSecure(request);
-    const returnCookie = RETURN_PATHS.has(wanted)
+    const returnCookie = isReturnPath(wanted)
       ? auth.serializeCookie(RETURN_COOKIE, wanted, { maxAge: 600, secure })
       : auth.serializeCookie(RETURN_COOKIE, '', { maxAge: 0, secure });
     response.writeHead(302, { Location: location, 'Set-Cookie': [stateCookie, returnCookie], 'Cache-Control': 'no-store' });
@@ -9943,12 +9950,22 @@ function announcementRouteOf(pathname) {
   return m ? m[1] : null;
 }
 
-async function announcementPageMeta(id, origin) {
+async function announcementPageMeta(id, origin, lang) {
   let row = null;
   try { row = await db.getAnnouncementById(id); } catch { row = null; }
   // A deleted post drops off the site, so its link falls back to the feed's own card
   // rather than claiming an announcement that is no longer there.
-  if (!row) return sectionPageMeta('/announcements', origin);
+  if (!row) return sectionPageMeta('/announcements', origin, null, lang);
+  // The address keeps the slug of the post as written: it is the same page in every language.
+  const url = origin + announcementPath(row);
+  // Under a language tag the card reads in that language when the post has a current
+  // translation; otherwise it is the post as written, the same as the page shows.
+  if (lang) {
+    try {
+      const [tr] = await annTranslate.attach([row], lang);
+      if (typeof tr?.tr_content === 'string' && tr.tr_content.trim()) row = { ...row, content: tr.tr_content };
+    } catch { /* the English card is still true */ }
+  }
   const { title, body } = announcementParts(row);
   // Only a picture this server holds. Discord's own attachment URLs expire within a day,
   // and a card is scraped once and cached for everyone, so an expiring link would leave
@@ -9964,7 +9981,7 @@ async function announcementPageMeta(id, origin) {
     title: !title || title === SITE_NAME ? SITE_NAME : `${title} · ${SITE_NAME}`,
     description: trimWords(body, 180) || trimWords(plainDiscord(row.content || ''), 180),
     image: shot ? origin + shot : null,
-    url: origin + announcementPath(row),
+    url,
   };
 }
 
@@ -10633,6 +10650,24 @@ const gzipCache = new Map(); // filePath → { etag, body } — one gzipped copy
 // router rewrites it — kept so bookmarks and old OAuth redirects keep working.
 const TAB_ROUTES = new Set(['club', 'announcements', 'council', 'apply', 'polls', 'roadmap', 'collections', 'guides', 'perks',
   'holders', 'market', 'trade', 'profile', 'changelog', 'contribute', 'terms', 'privacy']);
+// Language tags: /pt/trade is /trade in Portuguese, and an address with no tag is English.
+// The tag is the language for everyone who opens the link, so a page can be shared in the
+// language it was read in. Only page addresses live under a tag, never a file. The same
+// list is in js/i18n.js and js/app.js; keep the three in step.
+const URL_LANGS = ['pt', 'es', 'ru', 'fr', 'de', 'tr'];
+const URL_LANG_RE = new RegExp(`^/(${URL_LANGS.join('|')})(?=/|$)`);
+// The language a page address asks for, or null for English.
+function langOfPath(pathname) {
+  const m = URL_LANG_RE.exec(pathname);
+  return m ? m[1] : null;
+}
+// The address without its tag: '/pt/trade' → '/trade', '/pt' → '/'.
+function untagPath(pathname) {
+  return pathname.replace(URL_LANG_RE, '') || '/';
+}
+function tagPath(pathname, lang) {
+  return lang ? `/${lang}${pathname === '/' ? '/' : pathname}` : pathname;
+}
 const SERVABLE_EXT = new Set([
   '.html', '.css', '.js', '.json',
   '.png', '.jpg', '.jpeg', '.gif', '.svg', '.ico', '.webp', '.avif',
@@ -10699,9 +10734,15 @@ function resolveFile(requestUrl) {
   // pages /collections/trait/outfit/kitsune-spell) serve the app shell. This only ever
   // returns index.html — it never reads an arbitrary path — so it can't leak files; the
   // file allowlist below is unchanged.
-  if (segments.length <= 4 && TAB_ROUTES.has(segments[0]) &&
-      !path.extname(normalized) && segments.every(s => /^[a-z0-9-]+$/.test(s))) {
-    return path.join(root, 'index.html');
+  const isTabRoute = segs => segs.length <= 4 && TAB_ROUTES.has(segs[0]) &&
+    !path.extname(normalized) && segs.every(s => /^[a-z0-9-]+$/.test(s));
+  if (isTabRoute(segments)) return path.join(root, 'index.html');
+
+  // The same pages under a language tag: /pt is the home page, /pt/trade the trade page.
+  // A tag holds pages only, so /pt/css/styles.css is a 404 like any other unknown path.
+  if (URL_LANGS.includes(segments[0])) {
+    const page = segments.slice(1);
+    return !page.length || isTabRoute(page) ? path.join(root, 'index.html') : null;
   }
 
   // Allowlist: a single public root file, or a file inside a public directory.
@@ -10805,9 +10846,9 @@ function getCreatureNumbers() {
   return creatureNumbers.map;
 }
 
-// The English copy, for every card the site stamps. Cards are built here, where the
-// reader's language is unknown, so they are English only and this is the file that holds
-// English. Re-read when it changes, so edited copy lands without a restart; if it ever
+// The English copy, for every card the site stamps. An address with no language tag is
+// English, and a card under a tag still falls back to this for any key its language lacks.
+// Re-read when it changes, so edited copy lands without a restart; if it ever
 // becomes unreadable the last good copy is kept rather than serving a card of nulls.
 const localeCache = { mtimeMs: -1, doc: {}, terms: new Map() };
 function getLocaleDoc() {
@@ -10838,6 +10879,26 @@ function getLocaleDoc() {
 function getTerms() {
   getLocaleDoc();
   return localeCache.terms;
+}
+
+// The section cards in the language a tagged address asks for (/pt/trade unfurls in
+// Portuguese). Read and kept the same way as English. `lang` comes from URL_LANGS only,
+// so it can never name another file.
+const otherLocales = new Map();   // lang → { mtimeMs, doc }
+function getLocaleDocFor(lang) {
+  if (!lang || !URL_LANGS.includes(lang)) return getLocaleDoc();
+  const file = path.join(root, 'locales', `${lang}.json`);
+  const held = otherLocales.get(lang) || { mtimeMs: -1, doc: {} };
+  let mtimeMs;
+  try { mtimeMs = fs.statSync(file).mtimeMs; } catch { return held.doc; }
+  if (mtimeMs === held.mtimeMs) return held.doc;
+  try {
+    otherLocales.set(lang, { mtimeMs, doc: JSON.parse(fs.readFileSync(file, 'utf8')) });
+  } catch (err) {
+    console.error(`Page meta: ${lang}.json unreadable:`, err.message);
+    return held.doc;
+  }
+  return otherLocales.get(lang).doc;
 }
 
 const RARITY_WORD = { m: 'Mythical', l: 'Legendary', e: 'Epic', r: 'Rare', c: 'Common' };
@@ -11238,8 +11299,15 @@ function searchPageIndex() {
   return pages;
 }
 
-function cardCopy(entry) {
-  const doc = getLocaleDoc();
+function cardCopy(entry, lang) {
+  // A card is in one language, never half of each. Under a tag it takes that language only
+  // when every line it shows comes from a key the language has; a card with English
+  // written for the card itself (t, d, ttpl) stays English, which is still true of the page.
+  const en = getLocaleDoc();
+  const own = lang ? getLocaleDocFor(lang) : en;
+  const has = key => typeof own[key] === 'string' && own[key].trim();
+  const ownLine = (key, literal) => (key ? has(key) : !literal);
+  const doc = lang && !entry.ttpl && ownLine(entry.tk, entry.t) && ownLine(entry.dk, entry.d) ? own : en;
   const pick = (key, literal) => {
     const value = key ? doc[key] : null;
     return typeof value === 'string' && value.trim() ? value.trim() : (literal || null);
@@ -11293,7 +11361,7 @@ function findCard(pathname) {
   return null;
 }
 
-function sectionPageMeta(pathname, origin, search) {
+function sectionPageMeta(pathname, origin, search, lang) {
   const p = pathname.replace(/\/+$/, '') || '/';
   const found = findCard(p);
   if (!found) return null;
@@ -11301,7 +11369,7 @@ function sectionPageMeta(pathname, origin, search) {
   // The one query parameter that changes which page this is, rather than what it is showing.
   const land = found.at.startsWith('/trade') && search?.get('coll') === 'land';
   if (land) card = landCardFor(found.at, card);
-  const { title, description } = cardCopy(card);
+  const { title, description } = cardCopy(card, lang);
   if (!title && !description) return null;
   // The canonical is the page the card actually describes. An address with no card of its
   // own — a renamed step, /trade/typo, a dead entity slug — unfurls as the page it belongs
@@ -11332,16 +11400,16 @@ function profileRouteOf(pathname) {
   return m ? m[1] : null;
 }
 
-async function profilePageMeta(slug, origin) {
+async function profilePageMeta(slug, origin, lang) {
   const card = SECTION_CARDS['/profile/:slug'];
   if (!card) return null;
   let row = null;
   try { row = await db.getHolderProfileBySlug(slug); } catch { row = null; }
   // Disabling a profile deletes it, so dead links are normal. They unfurl as the feature
   // they point at, which is true, rather than as the site's front door, which is not.
-  if (!row) return sectionPageMeta(`/profile/${slug}`, origin, null);
+  if (!row) return sectionPageMeta(`/profile/${slug}`, origin, null, lang);
   const name = String(row.display_name || '').slice(0, 40) || slug;
-  const { title, description } = cardCopy(card);
+  const { title, description } = cardCopy(card, lang);
   const fill = s => (s || '').split('{name}').join(name);
   const avatar = String(row.avatar || '');
   return {
@@ -11367,10 +11435,15 @@ const META_SLOTS = [
   ['url', /<link rel="canonical" href="[^"]*">/, v => `<link rel="canonical" href="${v}">`],
   ['image', /<meta property="og:image" content="[^"]*">/,
     v => `<meta property="og:image" content="${v}">`],
+  ['lang', /<html lang="[^"]*">/, v => `<html lang="${v}">`],
 ];
 
 const attrEscape = s => String(s)
   .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+// A root-relative link in the shell's own markup. Only page addresses take a tag; the
+// favicon, the stylesheets and the sign-in endpoints are the same files in every language.
+const SHELL_HREF = / href="(\/[^"]*)"/g;
 
 function stampPageMeta(html, meta) {
   let out = html;
@@ -11379,7 +11452,45 @@ function stampPageMeta(html, meta) {
     if (value == null || value === '') continue;   // no picture: keep the club's own icon
     out = out.replace(pattern, build(attrEscape(value)));
   }
+  // The same page in every language, so a search engine files them as one page and shows
+  // each reader their own. Each version lists all of them, itself included.
+  if (meta.alternates?.length) {
+    const links = meta.alternates
+      .map(([hreflang, href]) => `<link rel="alternate" hreflang="${hreflang}" href="${attrEscape(href)}">`)
+      .join('\n');
+    out = out.replace(/<link rel="canonical" href="[^"]*">/, m => `${m}\n${links}`);
+  }
+  // Under a tag, the links in the markup keep it. The browser re-tags them anyway once the
+  // app runs; this is for whoever reads the page without it, a crawler above all.
+  if (meta.lang) {
+    out = out.replace(SHELL_HREF, (m, href) => {
+      if (href.startsWith('//')) return m;
+      const first = href.slice(1).split(/[/?#]/)[0];
+      return first && !TAB_ROUTES.has(first) ? m : ` href="${tagPath(href, meta.lang)}"`;
+    });
+  }
   return out;
+}
+
+// The page in the language its address asks for. The card builders all work on the
+// untagged address; this puts the tag on the canonical, lists every language's address,
+// and keeps each language's stamped copy apart in the gzip cache.
+function localizeMeta(meta, origin, lang) {
+  if (!meta) return lang ? { lang, cacheKey: `shell:${origin}:bare|${lang}` } : null;
+  const at = meta.url && meta.url.startsWith(origin) ? meta.url.slice(origin.length) : '';
+  const cacheKey = meta.cacheKey && lang ? `${meta.cacheKey}|${lang}` : meta.cacheKey;
+  if (!at.startsWith('/')) return { ...meta, lang, cacheKey };
+  const cut = at.search(/[?#]/);
+  const page = cut < 0 ? at : at.slice(0, cut);
+  const rest = cut < 0 ? '' : at.slice(cut);
+  const href = l => origin + tagPath(page, l) + rest;
+  return {
+    ...meta,
+    lang,
+    url: href(lang),
+    alternates: [['en', href(null)], ...URL_LANGS.map(l => [l, href(l)]), ['x-default', href(null)]],
+    cacheKey,
+  };
 }
 
 // If someone edits the head and one of these disappears, the stamp goes quiet rather
@@ -11707,6 +11818,17 @@ const server = http.createServer((request, response) => {
     return;
   }
 
+  // English is the address with no tag, so /en/trade goes to /trade. Leading slashes are
+  // collapsed first: /en//example.com must never become a redirect off the site.
+  if (/^\/en(?:[/?]|$)/.test(request.url)) {
+    const target = '/' + request.url.slice(3).replace(/^[/\\]+/, '');
+    if (resolveFile(target)) {
+      response.writeHead(302, { Location: target, 'Cache-Control': 'no-store' });
+      response.end();
+      return;
+    }
+  }
+
   const filePath = resolveFile(request.url);
 
   if (!filePath) {
@@ -11820,23 +11942,27 @@ const server = http.createServer((request, response) => {
   const isShell = requested && path.basename(filePath) === 'index.html';
   if (!isShell) { serveShell(null); return; }
   const origin = siteOrigin(request);
-  const codex = codexRouteOf(requested.pathname);
-  const profile = codex ? null : profileRouteOf(requested.pathname);
-  const announcement = codex || profile ? null : announcementRouteOf(requested.pathname);
-  const section = () => sectionPageMeta(requested.pathname, origin, requested.searchParams);
-  const pending = announcement ? announcementPageMeta(announcement, origin)
+  // /pt/trade is /trade in Portuguese: every card below is found by the untagged address,
+  // and written in the tag's language where it has the copy.
+  const lang = langOfPath(requested.pathname);
+  const page = untagPath(requested.pathname);
+  const codex = codexRouteOf(page);
+  const profile = codex ? null : profileRouteOf(page);
+  const announcement = codex || profile ? null : announcementRouteOf(page);
+  const section = () => sectionPageMeta(page, origin, requested.searchParams, lang);
+  const pending = announcement ? announcementPageMeta(announcement, origin, lang)
     : codex
     // A renamed release, a Creature number that never existed, a trait catalogue still
     // indexing: the entity card can't be built, so the card for the part of the site it
     // belongs to stands in. That is true of the link, which the generic card is not.
     ? codexPageMeta(codex, origin).then(meta => meta || section())
-    : profile ? profilePageMeta(profile, origin)
+    : profile ? profilePageMeta(profile, origin, lang)
     : Promise.resolve(section());
   pending
-    .then(meta => serveShell(meta ? { ...meta, url: meta.url || origin + requested.pathname } : null))
+    .then(meta => serveShell(localizeMeta(meta ? { ...meta, url: meta.url || origin + page } : null, origin, lang)))
     .catch(error => {
       console.error('Page meta failed:', error.message);
-      serveShell(null);
+      serveShell(localizeMeta(null, origin, lang));
     });
 });
 

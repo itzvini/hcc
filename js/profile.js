@@ -1,4 +1,4 @@
-import { t } from './i18n.js';
+import { t, langHref } from './i18n.js';
 import { skProfile } from './skeletons.js';
 
 // Public holder profile — the opt-in collection showcase, rendered INSIDE the
@@ -103,7 +103,8 @@ function walletByAddr(addr) {
   return profileWallets().find(w => String(w.wallet).toLowerCase() === String(addr || '').toLowerCase()) || null;
 }
 
-const PAGE_URL = () => `${location.origin}/profile/${slug}`;
+// In the language on screen, so a shared profile opens in the language it was shared in.
+const PAGE_URL = () => location.origin + langHref(`/profile/${slug}`);
 
 // --- data ---
 

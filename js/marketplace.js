@@ -1,4 +1,4 @@
-import { t, getCurrentLang } from './i18n.js';
+import { t, getCurrentLang, appPath, langHref } from './i18n.js';
 import { DISCORD_SVG } from './apply.js';
 import { loadProfile } from './profile.js';
 
@@ -1623,9 +1623,9 @@ function tradeUrl(tab = tradeTab) {
 // collection and repainting are all the same place seen differently, and none of them should
 // cost a press of the Back button. Changing TAB does push — see openTradeTab.
 function syncTradeUrl() {
-  if (!location.pathname.startsWith('/trade')) return;
+  if (!appPath().startsWith('/trade')) return;
   const url = tradeUrl();
-  if (location.pathname + location.search !== url) history.replaceState(null, '', url);
+  if (appPath() + location.search !== url) history.replaceState(null, '', url);
 }
 
 // A slime's full detail (traits, rank, art) already rides in its browse row — the LAND
@@ -7575,7 +7575,7 @@ function profileManageInnerHtml() {
     <div class="trade-hp-strip">
       <span class="trade-hp-live"><span class="trade-hp-dot" aria-hidden="true"></span>${esc(t('trade.profile.live'))}</span>
       <a class="trade-hp-link" href="${esc(url)}">${esc(url)}</a>
-      <button type="button" class="trade-send is-sm trade-hp-btn" data-act="copy" data-copy="${esc(location.origin + url)}">${esc(t('trade.profile.copy'))}</button>
+      <button type="button" class="trade-send is-sm trade-hp-btn" data-act="copy" data-copy="${esc(location.origin + langHref(url))}">${esc(t('trade.profile.copy'))}</button>
       <button type="button" class="trade-hp-wtoggle ${hpWalletsOpen ? 'is-open' : ''}" data-act="hp-wallets" aria-expanded="${hpWalletsOpen}">
         ${esc(t('trade.profile.walletsBtn').replace('{n}', String(nWallets)))}
         <svg viewBox="0 0 24 24" width="11" height="11" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -7665,7 +7665,7 @@ export function openProfileView(slug, opts = {}) {
   openFacet = null;
   if (opts.updateUrl !== false) {
     const url = profileViewSlug ? `/profile/${profileViewSlug}` : '/trade';
-    if (location.pathname !== url) history[opts.replace ? 'replaceState' : 'pushState'](null, '', url);
+    if (appPath() !== url) history[opts.replace ? 'replaceState' : 'pushState'](null, '', url);
   }
   // A shared /profile link (or an in-page profile jump) should land ON the profile —
   // the marketplace sits below the page hero, so ask the next render to scroll there.
@@ -7835,7 +7835,7 @@ export function openTradeTab(tab, opts = {}) {
   // pushState, not replace: moving between tabs is navigation, and Back should walk it.
   if (opts.updateUrl !== false) {
     const url = tradeUrl(tab);
-    if (location.pathname + location.search !== url) history.pushState(null, '', url);
+    if (appPath() + location.search !== url) history.pushState(null, '', url);
   } else {
     // The router is standing on this address, so it isn't ours to push — but it may not be
     // finished either: a ?token= deep link opens its modal from inside loadMarketplace,
@@ -7859,7 +7859,7 @@ export function openFundsView(which, opts = {}) {
   setFltSheet(false); openFacet = null; // no filter sheet hanging over a money screen
   if (which === 'cash-out') enterCashOut({ step: opts.step || 'intent' });
   else enterAddFunds({ step: opts.step || 'intent' });
-  if (opts.updateUrl !== false && location.pathname !== `/trade/${which}`) {
+  if (opts.updateUrl !== false && appPath() !== `/trade/${which}`) {
     history[opts.replace ? 'replaceState' : 'pushState'](null, '', `/trade/${which}`);
   }
   if (loadedOnce && root()) { render(); root().querySelector('.trade-command')?.scrollIntoView({ block: 'start' }); }
@@ -7875,7 +7875,7 @@ export function closeFundsView({ updateUrl = true } = {}) {
   if (!leaveFundsState()) return; // a signature is outstanding — stay put
   setTradeTab('buy');
   syncTradeTitle('buy');
-  if (updateUrl && location.pathname.startsWith('/trade/')) history.pushState(null, '', tradeUrl('buy'));
+  if (updateUrl && appPath().startsWith('/trade/')) history.pushState(null, '', tradeUrl('buy'));
   if (root()) render();
   if (fundsReturnY != null) {
     const y = fundsReturnY; fundsReturnY = null;
@@ -7918,7 +7918,7 @@ function wireProfileEvents() {
   });
   window.addEventListener('hcc:browse-trade', () => {
     if (!loadedOnce) return;
-    if (location.pathname.startsWith('/profile')) history.pushState(null, '', '/trade');
+    if (appPath().startsWith('/profile')) history.pushState(null, '', '/trade');
     setTradeTab('buy');
     profileViewSlug = null;
     render();

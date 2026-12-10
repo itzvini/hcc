@@ -1,4 +1,4 @@
-import { t } from './i18n.js';
+import { t, appPath } from './i18n.js';
 import { skEntity } from './skeletons.js';
 import { slug, codexHref } from './entity-url.js';
 import { TERM_GROUPS, TERMS } from './glossary.js';
@@ -804,7 +804,7 @@ export async function openCodex(kind, args) {
           // Land the readable address in the bar, whichever form was asked for.
           const short = creatureNumber(token);
           const canon = short ? codexHref('creature', short) : null;
-          if (canon && location.pathname !== canon) history.replaceState(null, '', canon);
+          if (canon && appPath() !== canon) history.replaceState(null, '', canon);
         }
       }
     }
