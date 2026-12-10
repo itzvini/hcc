@@ -38,6 +38,7 @@ const { computeEligibility, BRACKETS, ELECTION_ID } = require('./lib/eligibility
 const { PROPOSITIONS, PROPOSITION_IDS } = require('./lib/propositions');
 const { POLLS, pollStatus, publicRefs } = require('./lib/polls');
 const derive = require('./lib/derive-positions');
+const annTranslate = require('./lib/announcement-translate'); // posts in the site's other languages
 
 // Treat common truthy spellings (1/true/yes/on, case- and whitespace-insensitive) as
 // "on", so a minor env value doesn't silently leave a flag off. Used for the election phase flags.
@@ -9040,6 +9041,49 @@ async function computeElectionResults() {
 const APPLICATION_QUESTIONS = ['track', 'theme', 'gen2', 'value', 'roadmap', 'communication', 'represent', 'seat'];
 const APP_LIMITS = { displayName: 40, pitch: 240, answer: 1200 };
 
+// How the form changed after each election, so a past candidate who starts from their
+// old application only carries over what still means the same thing. The key is the
+// election the old form ran in. A reworded question keeps its answer, flagged for a
+// second read. A restated proposition drops its stance: a stance on the old statement
+// says nothing about the new one. Add an entry whenever a term rewrites the form.
+const FORM_CHANGES_AFTER = {
+  // June 2026 → term two: the Council went from deciding to advising. `theme` went from
+  // "helps decide" to "gives feedback"; `seat` was rewritten around Pocket Worlds having
+  // the final call; `mandate` went from "expand its decision-making power" to "weigh in
+  // on every big call". The other edits were spelling and punctuation.
+  1: { reworded: ['theme', 'seat'], restated: ['mandate'] },
+};
+
+// The newest earlier application with anything in it, cut down to what the current
+// form can take. `rows` come from db.getEarlierApplications, newest election first.
+function reusableApplication(rows) {
+  for (const a of rows || []) {
+    const reworded = new Set(), restated = new Set();
+    for (let e = a.election; e < ELECTION_ID; e++) {
+      for (const id of FORM_CHANGES_AFTER[e]?.reworded || []) reworded.add(id);
+      for (const id of FORM_CHANGES_AFTER[e]?.restated || []) restated.add(id);
+    }
+    const pitch = String(a.pitch || '').trim().slice(0, APP_LIMITS.pitch);
+    const answers = {};
+    for (const id of APPLICATION_QUESTIONS) {
+      const v = typeof a.answers?.[id] === 'string' ? a.answers[id].trim().slice(0, APP_LIMITS.answer) : '';
+      if (v) answers[id] = v;
+    }
+    const positions = cleanPositions(a.positions);
+    for (const id of restated) delete positions[id];
+    if (!pitch && !Object.keys(answers).length && !Object.keys(positions).length) continue;
+    return {
+      election: a.election,
+      status: a.status === 'submitted' ? 'submitted' : 'draft',
+      at: a.submitted_at || a.updated_at || null,
+      pitch, answers, positions,
+      reworded: APPLICATION_QUESTIONS.filter(id => reworded.has(id) && answers[id]),
+      restated: PROPOSITION_IDS.filter(id => restated.has(id)),
+    };
+  }
+  return null;
+}
+
 function readJsonBody(request, limitBytes = 64 * 1024) {
   return new Promise((resolve, reject) => {
     let size = 0, aborted = false; const chunks = [];
@@ -9801,9 +9845,14 @@ function groupAnnouncementRows(rows) {
     const mentions = {};
     for (const r of g) Object.assign(mentions, (r.mentions && typeof r.mentions === 'object') ? r.mentions : {});
     const editTimes = g.map(r => r.edited_at).filter(Boolean).map(t => new Date(t).getTime());
+    // A translated card needs every part translated: a post half in the reader's language
+    // and half in English reads worse than the English alone. Joined exactly as the
+    // English is, so the two always have the same shape.
+    const translated = g.every(r => typeof r.tr_content === 'string');
     return {
       ...first,
       content: g.map(r => r.content || '').join('\n\n'),
+      tr_content: translated ? g.map(r => (r.content ? r.tr_content : '')).join('\n\n') : undefined,
       attachments: g.flatMap(r => Array.isArray(r.attachments) ? r.attachments : []),
       embeds: g.flatMap(r => Array.isArray(r.embeds) ? r.embeds : []),
       mentions,
@@ -9958,12 +10007,24 @@ function shapeAnnouncement(row) {
       avatar: safeDiscordImg(row.author_avatar) || null,
     },
     content: row.content || '',
+    // The post in the reader's language, when asked for and ready. The English stays in
+    // `content`, so the page can always show what was actually posted. The slug in `path`
+    // stays English: one address per post, whatever language it was opened in.
+    translation: row.tr_lang && typeof row.tr_content === 'string' && row.tr_content.trim()
+      ? { lang: row.tr_lang, content: row.tr_content, title: announcementTitle({ content: row.tr_content }) }
+      : null,
     attachments,
     embeds,
     mentions: (row.mentions && typeof row.mentions === 'object') ? row.mentions : {},
     postedAt: row.posted_at ? new Date(row.posted_at).toISOString() : null,
     editedAt: row.edited_at ? new Date(row.edited_at).toISOString() : null,
   };
+}
+
+// ?lang=pt and friends. Anything else, English included, means no translation.
+function announcementLang(url) {
+  const lang = String(url.searchParams.get('lang') || '').toLowerCase();
+  return annTranslate.LANGS.includes(lang) ? lang : null;
 }
 
 // Announcements feed API.
@@ -10122,7 +10183,7 @@ async function handleAnnouncementsApi(request, response, url) {
   }
 
   if (pathname === '/api/announcements' && request.method === 'GET') {
-    const rows = await db.getAnnouncements({ limit: 50 });
+    const rows = await annTranslate.attach(await db.getAnnouncements({ limit: 50 }), announcementLang(url));
     sendJson(response, 200, {
       channelUrl: `https://discord.com/channels/${DISCORD_GUILD_ID}/${ANNOUNCEMENTS_CHANNEL_ID}`,
       announcements: groupAnnouncementRows(rows).map(shapeAnnouncement),
@@ -10135,7 +10196,7 @@ async function handleAnnouncementsApi(request, response, url) {
   // was split across several Discord messages shows the whole thing, not its first part.
   const oneMatch = pathname.match(/^\/api\/announcements\/(\d{15,25})$/);
   if (oneMatch && request.method === 'GET') {
-    const rows = await db.getAnnouncements({ limit: 200 });
+    const rows = await annTranslate.attach(await db.getAnnouncements({ limit: 200 }), announcementLang(url));
     const one = groupAnnouncementRows(rows).find(r => String(r.message_id) === oneMatch[1]);
     if (!one) { sendJson(response, 404, { error: 'not_found' }); return; }
     sendJson(response, 200, { announcement: shapeAnnouncement(one) },
@@ -10172,6 +10233,7 @@ async function handleAnnouncementsApi(request, response, url) {
     if (events.length > 200) { sendJson(response, 413, { error: 'Too many events in one request.' }); return; }
 
     let upserted = 0, deleted = 0, skipped = 0;
+    const toTranslate = [];
     for (const ev of events) {
       const msg = ev?.message || {};
       const type = ev?.type === 'delete' ? 'delete' : 'upsert';
@@ -10193,11 +10255,16 @@ async function handleAnnouncementsApi(request, response, url) {
       const norm = normalizeAnnouncementMessage(msg);
       await mirrorAnnouncementMedia(norm); // copy image and video bytes to our domain while Discord URLs are fresh
       await db.upsertAnnouncement(norm);
+      toTranslate.push({ message_id: norm.messageId, content: norm.content });
       upserted++;
     }
 
     db.recordEvent({ event: 'announcement.ingest', ok: true, detail: { upserted, deleted, skipped } });
     sendJson(response, 200, { ok: true, upserted, deleted, skipped });
+    // After the answer: the bot's request has a short timeout, and a translation takes
+    // seconds. Until it lands the post shows in English.
+    annTranslate.queueRows(toTranslate)
+      .catch(err => console.error('[announcements] could not queue translations:', err.message));
     return;
   }
 
@@ -10383,6 +10450,11 @@ async function handleApplicationApi(request, response) {
 
   if (request.method === 'GET') {
     const application = await db.getApplication(session.discord_id, ELECTION_ID);
+    // Ran before? The form can start from that application. Once this election's is in,
+    // there's nothing left to fill. Only ever the caller's own rows.
+    const previous = application?.status === 'submitted'
+      ? null
+      : reusableApplication(await db.getEarlierApplications(session.discord_id, ELECTION_ID));
     sendJson(response, 200, {
       eligibleToRun: !!elig.canRun,
       // Per-user window: the global candidacy phase, or this holder's bracket having
@@ -10396,6 +10468,7 @@ async function handleApplicationApi(request, response) {
       inGuild: !!session.profile?.inGuild,
       propositions: PROPOSITIONS,
       application: publicApplication(application),
+      previous,
     });
     return;
   }
@@ -11783,6 +11856,10 @@ server.listen(port, host, () => {
   // here so the first member to open Sales History doesn't wait on it — the tab answers
   // from the live window meanwhile, and picks up the rest as soon as it lands.
   landMarket.warmSalesArchive().catch(() => {});
+  // Announcements in the site's other languages: fill any gaps once the tables exist,
+  // then keep checking. Off without OPENAI_API_KEY, or with ANNOUNCEMENTS_TRANSLATE=off.
+  if (annTranslate.enabled()) annTranslate.startSweeper(dbReady);
+  else console.log('[announcements] translation off — posts show in English only.');
   // Our own LAND book advertises orders nobody else is checking, so it checks them itself:
   // a parcel that moved, an approval pulled or a counter bumped kills a listing silently,
   // and a stale row is what turns into a stranger's wasted gas. One pass now, then every

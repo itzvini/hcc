@@ -1505,9 +1505,13 @@ Required env vars (see `.env`):
   same rule. Local testing can seed the snapshot with `VOTER_SNAPSHOT_SEED=<csv
   wallets>` (honored only when the gitignored dev-login helper is present — inert in
   production).
-- `OPENAI_API_KEY` — enables AI-assisted position drafting on the self-nomination form.
-  Optional; without it the form still works, candidates just fill in stances themselves.
-  `OPENAI_MODEL` overrides the default (`gpt-5.4-mini`).
+- `OPENAI_API_KEY` — enables AI-assisted position drafting on the self-nomination form,
+  and translates each announcement into the site's six other languages when the bot
+  delivers it (`lib/announcement-translate.js`). Optional; without it the form still works,
+  candidates just fill in stances themselves, and announcements show in English.
+  `OPENAI_MODEL` overrides the default (`gpt-5.4-mini`); `ANNOUNCEMENTS_TRANSLATE_MODEL`
+  overrides it for translations only. `ANNOUNCEMENTS_TRANSLATE=off` turns translation off,
+  for a local run against the live database that shouldn't spend API calls.
 - `ETH_RPC_URL` — optional override for the Ethereum RPC used in per-wallet holdings
   lookups (defaults to a public Blockscout endpoint).
 

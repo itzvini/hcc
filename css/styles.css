@@ -9536,6 +9536,109 @@ textarea.appf-input { resize: vertical; min-height: 92px; line-height: 1.5; }
 .appf-review-q { font-family: var(--hr-sans); font-weight: 700; font-size: 13px; color: var(--hr-fg-2); }
 .appf-review-a { color: var(--hr-fg-0); margin-top: 5px; white-space: pre-wrap; line-height: 1.5; }
 
+/* Start from an earlier application: the returning candidate's card, then the marks on
+   each field it filled. Lavender = brought back as you wrote it; banana = read it again. */
+.app-reuse {
+  --reuse: var(--hr-secondary); --reuse-soft: var(--hr-secondary-25);
+  position: relative; overflow: hidden; isolation: isolate;
+  display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 14px 18px;
+  margin: 0 0 24px; padding: 18px 20px;
+  border-radius: var(--hr-radius-xl);
+  border: 1px solid rgba(133,97,255,.45);
+  background: linear-gradient(135deg, rgba(133,97,255,.16), rgba(20,19,23,.55) 55%);
+  backdrop-filter: blur(8px);
+  box-shadow: 0 10px 30px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.08);
+}
+.app-reuse::before {
+  content: ""; position: absolute; inset: -60% -20% auto -30%; height: 180%; z-index: -1;
+  background: radial-gradient(closest-side, var(--reuse-soft), transparent);
+  opacity: .7; pointer-events: none;
+  animation: appReuseGlow 7s ease-in-out infinite alternate;
+}
+@keyframes appReuseGlow {
+  from { opacity: .45; transform: translate3d(-4%, 0, 0) scale(1); }
+  to   { opacity: .85; transform: translate3d(6%, 4%, 0) scale(1.08); }
+}
+.app-reuse.is-done {
+  --reuse: var(--hr-primary); --reuse-soft: var(--hr-primary-25);
+  border-color: rgba(81,255,165,.4);
+  background: linear-gradient(135deg, rgba(81,255,165,.12), rgba(20,19,23,.55) 55%);
+}
+.app-reuse-ico {
+  width: 46px; height: 46px; border-radius: 50%; display: grid; place-items: center; align-self: start;
+  color: var(--reuse); background: var(--reuse-soft);
+  box-shadow: 0 0 22px var(--reuse-soft), inset 0 1px 0 rgba(255,255,255,.12);
+}
+.app-reuse-ico svg { display: block; }
+.app-reuse-body { min-width: 0; }
+.app-reuse-eyebrow {
+  font-family: var(--hr-sans); font-weight: 800; font-size: 11px;
+  letter-spacing: var(--hr-tracking-caps); text-transform: uppercase; color: var(--reuse);
+}
+.app-reuse-h { font-family: var(--hr-sans); font-weight: 900; font-size: 18px; color: var(--hr-fg-0); margin: 3px 0 4px; }
+.app-reuse-p { color: var(--hr-fg-1); font-size: 14px; line-height: 1.5; margin: 0; }
+.app-reuse-parts { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; margin: 12px 0 0; padding: 0; }
+.app-reuse-parts li {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 4px 11px; border-radius: var(--hr-radius-pill);
+  background: rgba(255,255,255,.06); border: 1px solid var(--hr-line-strong);
+  font-family: var(--hr-sans); font-weight: 700; font-size: 12.5px; color: var(--hr-fg-0);
+}
+.app-reuse-parts li::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--reuse); box-shadow: 0 0 8px var(--reuse); }
+.app-reuse-fine { font-size: 12px; color: var(--hr-fg-3); margin: 10px 0 0; }
+.app-reuse-notes { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.app-reuse-notes li { position: relative; padding-left: 16px; font-size: 13.5px; color: var(--hr-fg-1); line-height: 1.45; }
+.app-reuse-notes li::before { content: ""; position: absolute; left: 2px; top: .5em; width: 7px; height: 7px; border-radius: 50%; background: var(--hr-banana); }
+
+.app-reuse-btn {
+  position: relative; overflow: hidden; cursor: pointer; border: none; white-space: nowrap;
+  padding: 12px 22px; border-radius: var(--hr-radius-pill);
+  background: linear-gradient(90deg, var(--hr-secondary), var(--hr-primary));
+  color: var(--hr-on-primary); font-family: var(--hr-sans); font-weight: 800; font-size: 14.5px;
+  box-shadow: 0 8px 24px var(--hr-secondary-25);
+  transition: transform .18s cubic-bezier(.2,.7,.2,1), filter .18s, box-shadow .18s;
+}
+.app-reuse-btn > span { position: relative; z-index: 1; }
+.app-reuse-btn::after {
+  content: ""; position: absolute; inset: 0;
+  background: linear-gradient(100deg, transparent 30%, rgba(255,255,255,.5) 50%, transparent 70%);
+  transform: translateX(-120%);
+  animation: appReuseShine 3.6s ease-in-out 1.2s infinite;
+}
+@keyframes appReuseShine {
+  0%, 62% { transform: translateX(-120%); }
+  100%    { transform: translateX(120%); }
+}
+.app-reuse-btn:hover { transform: translateY(-2px); filter: brightness(1.06); box-shadow: 0 14px 32px var(--hr-secondary-25); }
+.app-reuse-btn:active { transform: translateY(0); }
+.app-reuse-btn:focus-visible, .app-reuse-undo:focus-visible { outline: 2px solid var(--hr-fg-0); outline-offset: 3px; }
+
+.app-reuse-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: -2px 0 8px; }
+.vaa-prop .app-reuse-tags { margin: -6px 0 12px; }
+.app-reuse-chip {
+  font-family: var(--hr-sans); font-weight: 800; font-size: 10.5px;
+  letter-spacing: var(--hr-tracking-caps); text-transform: uppercase;
+  color: var(--hr-whitefish); background: var(--hr-secondary-25); border: 1px solid rgba(133,97,255,.5);
+  padding: 2px 9px; border-radius: var(--hr-radius-pill);
+}
+.app-reuse-chip.is-check { color: var(--hr-banana); background: var(--hr-banana-25); border-color: rgba(255,249,95,.45); }
+.app-reuse-tagnote { font-size: 12.5px; font-weight: 600; color: var(--hr-banana); }
+.appf-field.is-reused .appf-input:not(:focus) { border-color: rgba(133,97,255,.5); }
+.appf-field.is-reworded .appf-input:not(:focus) { border-color: rgba(255,249,95,.5); }
+.vaa-prop.is-reused { border-color: rgba(133,97,255,.45); }
+.vaa-prop.is-restated { border-color: rgba(255,249,95,.5); }
+
+@media (max-width: 560px) {
+  .app-reuse { grid-template-columns: auto 1fr; gap: 14px; padding: 16px; }
+  .app-reuse-ico { width: 36px; height: 36px; }
+  .app-reuse-ico svg { width: 18px; height: 18px; }
+  .app-reuse-btn, .app-reuse-undo { grid-column: 1 / -1; width: 100%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .app-reuse::before, .app-reuse-btn::after { animation: none; }
+  .app-reuse-btn, .app-reuse-btn:hover { transition: none; transform: none; }
+}
+
 @media (max-width: 560px) {
   .application { padding: 22px 18px; }
   .appf-actions { gap: 10px; }
@@ -10076,6 +10179,35 @@ a.perx-chip:hover {
 .ann-when { font-size: 12px; font-weight: 700; color: var(--hr-fg-3); }
 .ann-edited {
   font-size: 11px; font-weight: 700; color: var(--hr-fg-3); font-style: italic;
+}
+
+/* Translation bar: says the post was translated by machine, and flips it to the English. */
+.ann-tr {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  margin: -2px 0 14px; padding: 8px 8px 8px 12px;
+  font: 700 12.5px/1.3 var(--hr-sans); color: var(--hr-fg-3);
+  background: color-mix(in srgb, var(--hr-secondary) 7%, transparent);
+  border: 1px solid color-mix(in srgb, var(--hr-secondary) 22%, transparent);
+  border-radius: var(--hr-radius-pill);
+}
+.ann-tr-ico { display: inline-flex; width: 16px; height: 16px; flex: none; color: var(--hr-secondary); }
+.ann-tr-ico svg { display: block; width: 100%; height: 100%; }
+.ann-tr.is-original { background: transparent; border-color: var(--hr-line); }
+.ann-tr.is-original .ann-tr-ico { color: var(--hr-fg-3); }
+.ann-tr-toggle {
+  margin-left: auto;
+  font: 800 12px/1 var(--hr-sans); color: var(--hr-secondary);
+  background: color-mix(in srgb, var(--hr-secondary) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--hr-secondary) 38%, transparent);
+  border-radius: var(--hr-radius-pill); padding: 7px 13px; cursor: pointer;
+  transition: color .2s, border-color .2s, background .2s;
+}
+.ann-tr-toggle:hover, .ann-tr-toggle:focus-visible {
+  color: var(--hr-fg-0); border-color: var(--hr-secondary);
+  background: color-mix(in srgb, var(--hr-secondary) 24%, transparent);
+}
+@media (max-width: 520px) {
+  .ann-tr { border-radius: var(--hr-radius-md); }
 }
 
 /* Body — rendered Discord markdown */

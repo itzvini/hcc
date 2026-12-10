@@ -15,9 +15,35 @@ import { DISCORD_SVG } from './apply.js';
 const root = () => document.getElementById('announcements-app');
 
 let data = null;      // /api/announcements payload | { error } | null while loading
+let dataLang = null;  // the language `data` was fetched in
+let loadSeq = 0;      // the newest load owns the screen, so a slow old one can't land on top
 let revealed = false; // entrance animation plays once
 let openId = null;    // the announcement a permalink asked for, or null for the feed
 let single = null;    // one fetched by id, for a post that has scrolled off the feed
+const showOriginal = new Set(); // posts the reader flipped back to the English
+
+// Posts are written in English. In any other language the server sends a translation
+// beside the original, made when the post arrived (lib/announcement-translate.js), and
+// each card can flip between the two.
+function withLang(path) {
+  const lang = getCurrentLang();
+  return lang && lang !== 'en' ? `${path}?lang=${encodeURIComponent(lang)}` : path;
+}
+
+// What a card shows: the translation in the reader's language unless they asked for the
+// English. A translation fetched for another language (a switch still loading) doesn't count.
+function shownText(a) {
+  const tr = a.translation && a.translation.lang === getCurrentLang() ? a.translation : null;
+  const useTr = !!tr && !showOriginal.has(String(a.id));
+  return {
+    tr, useTr,
+    text: useTr ? tr.content : a.content,
+    title: (useTr && tr.title) || a.title,
+  };
+}
+
+// A translate glyph in the house icon style (js/market/core/icons.js): a character and an A.
+const TRANSLATE_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 5h11"/><path d="M8 2.8V5"/><path d="M11 5c-.8 3.8-3.4 7-7 8.8"/><path d="M5.6 8.6c1.4 2.2 3.2 3.8 5.4 4.8"/><path d="m12.5 21.2 4.2-10 4.3 10"/><path d="M14.1 17.6h5.2"/></svg>';
 
 function esc(s) {
   return String(s ?? '').replace(/[&<>"']/g, c =>
@@ -301,13 +327,33 @@ function permalink(a) {
   return a.path || `/announcements/${encodeURIComponent(a.id)}`;
 }
 
+// The post's text, in whichever language the card is showing. English on a page set to
+// another language is marked lang="en", so a screen reader switches voice for it.
+function bodyNode(a) {
+  const { tr, useTr, text } = shownText(a);
+  const rendered = text ? renderContent(text, a.mentions || {}, { stripLeadingPings: true }) : '';
+  if (!rendered) return '';
+  const lang = useTr ? tr.lang : (getCurrentLang() !== 'en' ? 'en' : '');
+  return `<div class="ann-body"${lang ? ` lang="${esc(lang)}"` : ''}>${rendered}</div>`;
+}
+
+// Says the text is a machine translation, and flips the card to the English and back.
+function trBarNode(a) {
+  const { tr, useTr } = shownText(a);
+  if (!tr) return '';
+  return `
+      <div class="ann-tr${useTr ? '' : ' is-original'}">
+        <span class="ann-tr-ico" aria-hidden="true">${TRANSLATE_SVG}</span>
+        <span class="ann-tr-note">${esc(t(useTr ? 'ann.tr.note' : 'ann.tr.origNote'))}</span>
+        <button class="ann-tr-toggle" type="button" data-ann-tr="${esc(a.id)}">${esc(t(useTr ? 'ann.tr.showOriginal' : 'ann.tr.showTranslation'))}</button>
+      </div>`;
+}
+
 function card(a, i, { single = false } = {}) {
   const editedChip = a.editedAt
     ? `<span class="ann-edited" title="${esc(fmtFull(a.editedAt))}">${esc(t('ann.edited'))}</span>` : '';
-  const rendered = a.content ? renderContent(a.content, a.mentions || {}, { stripLeadingPings: true }) : '';
-  const content = rendered ? `<div class="ann-body">${rendered}</div>` : '';
   return `
-    <article class="ann-card ${revealed ? 'is-static' : ''}" style="--i:${i}">
+    <article class="ann-card ${revealed ? 'is-static' : ''}" style="--i:${i}" data-ann-id="${esc(a.id)}">
       <div class="apply-aurora" aria-hidden="true"></div>
       <div class="ann-head">
         ${avatarNode(a.author)}
@@ -322,7 +368,8 @@ function card(a, i, { single = false } = {}) {
           </span>
         </div>
       </div>
-      ${content}
+      ${trBarNode(a)}
+      ${bodyNode(a)}
       ${attachmentsNode(a.attachments)}
       ${embedsNode(a.embeds, a.mentions)}
       <div class="ann-foot">
@@ -416,7 +463,7 @@ function singleView(d) {
   const step = (item, isNewer) => `
     <a class="ann-step${isNewer ? ' is-newer' : ''}" href="${esc(permalink(item))}">
       <span class="ann-step-dir">${esc(t(isNewer ? 'ann.newer' : 'ann.older'))}</span>
-      <span class="ann-step-t">${esc(item.title || fmtFull(item.postedAt))}</span>
+      <span class="ann-step-t">${esc(shownText(item).title || fmtFull(item.postedAt))}</span>
     </a>`;
   return `
     <div class="ann-topbar" data-reveal>
@@ -457,14 +504,48 @@ function bind(el) {
       btn.after(box); box.select();
     }
   }));
-  // Spoilers reveal on click/enter.
-  el.querySelectorAll('.ann-spoiler').forEach(sp => {
+  bindSpoilers(el);
+  bindToggles(el);
+}
+
+// Spoilers reveal on click/enter.
+function bindSpoilers(scope) {
+  scope.querySelectorAll('.ann-spoiler').forEach(sp => {
     sp.setAttribute('role', 'button');
     sp.setAttribute('tabindex', '0');
     const reveal = () => sp.classList.add('is-open');
     sp.addEventListener('click', reveal);
     sp.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); reveal(); } });
   });
+}
+
+function bindToggles(scope) {
+  scope.querySelectorAll('.ann-tr-toggle').forEach(btn =>
+    btn.addEventListener('click', () => flipCard(btn.dataset.annTr)));
+}
+
+function findPost(id) {
+  return (data?.announcements || []).find(a => String(a.id) === id)
+    || (single && String(single.id) === id ? single : null);
+}
+
+// Swap one card between its translation and the English. Only the bar and the text are
+// rebuilt: a video in the same card keeps playing, and the reader stays where they were.
+function flipCard(id) {
+  id = String(id);
+  if (showOriginal.has(id)) showOriginal.delete(id); else showOriginal.add(id);
+  const a = findPost(id);
+  const article = root()?.querySelector(`.ann-card[data-ann-id="${CSS.escape(id)}"]`);
+  if (!a || !article) { render(); return; }
+  const bar = article.querySelector('.ann-tr');
+  const body = article.querySelector('.ann-body');
+  if (bar) bar.outerHTML = trBarNode(a);
+  if (body) body.outerHTML = bodyNode(a);
+  const fresh = article.querySelector('.ann-body');
+  if (fresh) bindSpoilers(fresh);
+  bindToggles(article.querySelector('.ann-tr') || article);
+  article.querySelector('.ann-tr-toggle')?.focus();
+  if (openId === id) setDocTitle();
 }
 
 // The tab keeps its heading on a single post, because the post is still part of that
@@ -484,35 +565,72 @@ function render() {
   wireVideos(el);
   setIntro(!!openId && !data.error);
   if (!data.error) revealed = true;
-  // A shared link should arrive with the post's own name in the tab, not the feed's.
-  if (!data.error && openId) {
-    const one = (data.announcements || []).find(a => String(a.id) === String(openId)) || single;
-    if (one && one.title) {
-      const site = document.querySelector('meta[property="og:site_name"]')?.content || '';
-      document.title = site ? `${one.title} · ${site}` : one.title;
-    }
-  }
+  if (!data.error && openId) setDocTitle();
+}
+
+// A shared link should arrive with the post's own name in the tab, not the feed's, and in
+// the language the post is showing in.
+function setDocTitle() {
+  const one = findPost(String(openId));
+  const title = one ? shownText(one).title : '';
+  if (!title) return;
+  const site = document.querySelector('meta[property="og:site_name"]')?.content || '';
+  document.title = site ? `${title} · ${site}` : title;
 }
 
 export async function loadAnnouncements(showSpinner = true) {
   const el = root();
   if (!el) return;
+  const seq = ++loadSeq;
+  const lang = getCurrentLang();
   if (showSpinner) {
     el.setAttribute('aria-busy', 'true');
     el.innerHTML = skFeed();
   }
+  let next;
   try {
-    const res = await fetch('/api/announcements', { headers: { Accept: 'application/json' } });
-    data = res.ok ? await res.json() : { error: true };
+    const res = await fetch(withLang('/api/announcements'), { headers: { Accept: 'application/json' } });
+    next = res.ok ? await res.json() : { error: true };
   } catch {
-    data = { error: true };
+    next = { error: true };
   }
+  if (seq !== loadSeq) return;
+  // A quiet reload (a language switch) that fails keeps the posts already on screen.
+  if (!showSpinner && next.error && data && !data.error) return;
+  data = next;
+  dataLang = lang;
   render();
+  // On a cold load the first fetch can start before the page knows its language, and the
+  // switch hook finds nothing to reload yet. So check on arrival, and fetch again if the
+  // language moved while this one was in flight.
+  if (!data.error && getCurrentLang() !== lang) catchUpLang();
 }
 
-// Re-render with cached data after a language switch (relative times + labels refresh).
+async function fetchSingle(id) {
+  try {
+    const res = await fetch(withLang(`/api/announcements/${encodeURIComponent(id)}`),
+      { headers: { Accept: 'application/json' } });
+    return res.ok ? (await res.json()).announcement : null;
+  } catch { return null; }
+}
+
+// Fetch the posts again in the language now on screen, the feed and a post opened from
+// outside it alike. Each swaps in when it arrives; until then the English shows.
+async function catchUpLang() {
+  await loadAnnouncements(false);
+  if (openId && single && String(single.id) === String(openId)) {
+    const lang = getCurrentLang();
+    const fresh = await fetchSingle(openId);
+    if (fresh && getCurrentLang() === lang && String(fresh.id) === String(openId)) { single = fresh; render(); }
+  }
+}
+
+// After a language switch: labels and dates change at once from what's on screen, then
+// the posts are fetched again in the new language.
 export function rerenderAnnouncements() {
-  if (data !== null) render();
+  if (data === null) return; // the load in flight checks the language when it lands
+  render();
+  if (getCurrentLang() !== dataLang) catchUpLang();
 }
 
 // Open one announcement, or the feed when id is null. Called by the router on every
@@ -528,10 +646,8 @@ export async function openAnnouncement(id) {
   if (inFeed || (single && String(single.id) === String(openId))) return;
   // Not in the feed's window. The server can still find it, and until it answers the
   // reader sees the "not here" card rather than a spinner over the whole tab.
-  try {
-    const res = await fetch(`/api/announcements/${encodeURIComponent(openId)}`,
-      { headers: { Accept: 'application/json' } });
-    single = res.ok ? (await res.json()).announcement : null;
-  } catch { single = null; }
+  const lang = getCurrentLang();
+  single = await fetchSingle(openId);
   if (single) render();
+  if (single && getCurrentLang() !== lang) catchUpLang();
 }

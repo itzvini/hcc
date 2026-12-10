@@ -1,4 +1,4 @@
-import { t } from './i18n.js';
+import { t, getCurrentLang, hasTranslation } from './i18n.js';
 import { skForm } from './skeletons.js';
 
 // Candidate self-nomination form. Mounted by apply.js when a signed-in holder is
@@ -104,6 +104,147 @@ function submittedView(data) {
     </div>`;
 }
 
+// ---- Reuse an earlier application -------------------------------------------------
+// The server sends `previous` when you applied (or started to) in an earlier election:
+// your pitch, answers and positions, cut down to what this form still asks. Filling only
+// touches EMPTY fields, so it never replaces what you've typed here, and nothing saves
+// until you press Save or Submit. `data.reuse` tracks what the fill put where:
+//   filled    keys ('pitch', 'q:<id>', 'pos:<id>') still holding the old text untouched
+//   reworded  question ids whose wording changed since you answered them
+//   restated  proposition ids whose statement changed, so their stance didn't carry
+// Editing a field drops it from all three: from then on it's your answer, not the old one.
+
+const REUSE_ICON = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/><path d="M12 8v4l3 2"/></svg>';
+const DONE_ICON = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+
+// When you wrote it, as "June 2026" in the reader's language (English when the reuse copy
+// itself falls back to English, so the sentence stays in one language).
+function reuseWhen(prev) {
+  if (!prev?.at) return '';
+  const d = new Date(prev.at);
+  if (Number.isNaN(d.getTime())) return '';
+  const lang = hasTranslation('app.reuse.h') ? getCurrentLang() : 'en';
+  try { return new Intl.DateTimeFormat(lang, { month: 'long', year: 'numeric' }).format(d); }
+  catch { return String(d.getFullYear()); }
+}
+
+// The keys the old application can fill, given what the form holds now.
+function fillPlan(prev, cur) {
+  const plan = [];
+  if (prev.pitch && !cur.pitch) plan.push('pitch');
+  for (const id of QUESTIONS) if (prev.answers?.[id] && !cur.answers?.[id]) plan.push(`q:${id}`);
+  for (const id of Object.keys(prev.positions || {})) if (!cur.positions?.[id]) plan.push(`pos:${id}`);
+  return plan;
+}
+
+const plural = (n, one, many) => (n === 1 ? t(one) : t(many)).replace('{n}', n);
+
+function reuseCard(data) {
+  const prev = data.previous;
+  if (!prev || data.application?.status === 'submitted') return '';
+  const when = reuseWhen(prev);
+  if (!when) return '';
+  const r = data.reuse;
+
+  if (r) {
+    const notes = [];
+    if (r.reworded.length) notes.push(`<li class="is-check">${esc(plural(r.reworded.length, 'app.reuse.done.reworded1', 'app.reuse.done.reworded'))}</li>`);
+    if (r.restated.length) notes.push(`<li class="is-check">${esc(plural(r.restated.length, 'app.reuse.done.restated1', 'app.reuse.done.restated'))}</li>`);
+    return `
+      <section class="app-reuse is-done" id="app-reuse" aria-labelledby="app-reuse-h">
+        <div class="app-reuse-ico" aria-hidden="true">${DONE_ICON}</div>
+        <div class="app-reuse-body">
+          <div class="app-reuse-eyebrow">${esc(t('app.reuse.done.eyebrow'))}</div>
+          <h4 class="app-reuse-h" id="app-reuse-h">${esc(t('app.reuse.done.h').replace('{when}', when))}</h4>
+          <p class="app-reuse-p" role="status">${esc(plural(r.count, 'app.reuse.done.p1', 'app.reuse.done.p'))}</p>
+          ${notes.length ? `<ul class="app-reuse-notes">${notes.join('')}</ul>` : ''}
+        </div>
+        <button class="apply-btn-ghost app-reuse-undo" type="button" id="app-reuse-undo">${esc(t('app.reuse.undo'))}</button>
+      </section>`;
+  }
+
+  const plan = fillPlan(prev, data.application || {});
+  if (!plan.length) return ''; // every field already has an answer: nothing to offer
+  const answers = plan.filter(k => k.startsWith('q:')).length;
+  const positions = plan.filter(k => k.startsWith('pos:')).length;
+  const parts = [];
+  if (plan.includes('pitch')) parts.push(t('app.reuse.part.pitch'));
+  if (answers) parts.push(plural(answers, 'app.reuse.part.answer', 'app.reuse.part.answers'));
+  if (positions) parts.push(plural(positions, 'app.reuse.part.position', 'app.reuse.part.positions'));
+  const lead = prev.status === 'submitted' ? 'app.reuse.p.ran' : 'app.reuse.p.draft';
+  return `
+    <section class="app-reuse" id="app-reuse" aria-labelledby="app-reuse-h">
+      <div class="app-reuse-ico" aria-hidden="true">${REUSE_ICON}</div>
+      <div class="app-reuse-body">
+        <div class="app-reuse-eyebrow">${esc(t('app.reuse.eyebrow'))}</div>
+        <h4 class="app-reuse-h" id="app-reuse-h">${esc(t('app.reuse.h').replace('{when}', when))}</h4>
+        <p class="app-reuse-p">${esc(t(lead).replace('{when}', when))}</p>
+        <ul class="app-reuse-parts">${parts.map(p => `<li>${esc(p)}</li>`).join('')}</ul>
+        <p class="app-reuse-fine">${esc(t('app.reuse.fine'))}</p>
+      </div>
+      <button class="app-reuse-btn" type="button" id="app-reuse-fill"><span>${esc(t('app.reuse.fill'))}</span></button>
+    </section>`;
+}
+
+// The element a reuse key lives in: the field wrapper for the pitch and answers, the
+// proposition card for a position.
+function reuseTarget(root, key) {
+  if (key.startsWith('pos:')) return root.querySelector(`.vaa-prop[data-prop="${CSS.escape(key.slice(4))}"]`);
+  return root.querySelector(`.appf-field[data-field="${CSS.escape(key === 'pitch' ? 'pitch' : key.slice(2))}"]`);
+}
+
+// Mark what the fill brought back, what to read again and what to answer afresh. Rebuilt
+// from `data.reuse` on every call, so it also restores the marks after a language switch.
+function paintReuseFlags(root, data, { animate = false } = {}) {
+  root.querySelectorAll('.app-reuse-tags').forEach(n => n.remove());
+  root.querySelectorAll('.is-reused, .is-reworded, .is-restated').forEach(n => n.classList.remove('is-reused', 'is-reworded', 'is-restated'));
+  root.querySelectorAll('[data-reuse-described]').forEach(n => { n.removeAttribute('aria-describedby'); n.removeAttribute('data-reuse-described'); });
+  const r = data.reuse;
+  if (!r) return;
+  const reused = t('app.reuse.chip').replace('{when}', reuseWhen(data.previous));
+  const rows = [];
+  const tag = (key, cls, chips, note) => {
+    const host = reuseTarget(root, key);
+    if (!host) return;
+    host.classList.add(cls);
+    const row = document.createElement('div');
+    row.className = 'app-reuse-tags';
+    row.id = `app-reuse-tag-${key.replace(':', '-')}`;
+    row.innerHTML = chips.map(([c, text]) => `<span class="app-reuse-chip ${c}">${esc(text)}</span>`).join('')
+      + (note ? `<span class="app-reuse-tagnote">${esc(note)}</span>` : '');
+    (host.querySelector('.appf-label, .vaa-statement') || host.firstElementChild).after(row);
+    const input = host.querySelector('.appf-input:not(.vaa-rationale)');
+    if (input) { input.setAttribute('aria-describedby', row.id); input.setAttribute('data-reuse-described', ''); }
+    rows.push(row);
+  };
+  for (const key of r.filled) {
+    const reworded = key.startsWith('q:') && r.reworded.includes(key.slice(2));
+    tag(key, reworded ? 'is-reworded' : 'is-reused', [['', reused]],
+      reworded ? t('app.reuse.note.reworded') : '');
+  }
+  for (const id of r.restated) {
+    tag(`pos:${id}`, 'is-restated', [['is-check', t('app.reuse.chip.restated')]], t('app.reuse.note.restated'));
+  }
+  if (animate) mo?.stagger(rows, { step: 28, max: 14, distance: 6 });
+}
+
+// Write one value into the form, keeping its character counter in step.
+function setFieldValue(root, id, value) {
+  const input = root.querySelector(`#appf-${CSS.escape(id)}`);
+  if (!input) return;
+  input.value = value;
+  const counter = root.querySelector(`.appf-count[data-for="${CSS.escape(id)}"]`);
+  if (counter) counter.textContent = `${input.value.length}/${input.maxLength}`;
+}
+
+function setPosition(root, id, pos) {
+  const el = root.querySelector(`.vaa-prop[data-prop="${CSS.escape(id)}"]`);
+  if (!el) return;
+  el.querySelectorAll('input[type="radio"]').forEach(r => { r.checked = !!pos && Number(r.value) === pos.stance; });
+  const rationale = el.querySelector('.vaa-rationale');
+  if (rationale) rationale.value = pos?.rationale || '';
+}
+
 // VAA positions: a 1-5 scale + optional rationale per proposition, with an
 // "AI-draft from my answers" button. Statement text comes from i18n (prop.<id>).
 function positionsSection(data) {
@@ -170,6 +311,7 @@ function formView(data) {
       <p class="app-intro">${esc(t('app.intro'))} ${draftBadge}</p>
       ${open || isUpdate ? '' : `<div class="appf-banner" role="note">${esc(t('app.closed.banner'))}</div>`}
       ${isUpdate ? `<div class="appf-banner" role="note">${esc(t('app.editing.note'))}</div>` : ''}
+      ${isUpdate ? '' : reuseCard(data)}
 
       ${candidatePreview(data)}
       <p class="appf-hint appf-hint-name">${esc(t('app.field.name.hint'))}</p>
@@ -196,7 +338,10 @@ function collect() {
   const answers = {};
   for (const id of QUESTIONS) answers[id] = val(id);
   const positions = {};
-  document.querySelectorAll('.vaa-prop').forEach(el => {
+  // Only the form's own statements. The voter matcher (#vote-app) renders the same
+  // `.vaa-prop` cards on this page, ticked from the voter's saved answers; reading the
+  // whole document let those answers overwrite the candidate's stances on save.
+  document.querySelectorAll('.application .vaa-prop').forEach(el => {
     const id = el.dataset.prop;
     const checked = el.querySelector('input[type="radio"]:checked');
     const rationale = (el.querySelector('.vaa-rationale')?.value || '').trim();
@@ -267,6 +412,73 @@ export async function openApplication(container, onBack) {
       if (counter) input.addEventListener('input', () => { counter.textContent = `${input.value.length}/${input.maxLength}`; });
     });
 
+    // Start from an earlier application (see reuseCard). Fills empty fields only.
+    const repaintReuse = (animate = false) => {
+      const card = container.querySelector('#app-reuse');
+      if (!card) return;
+      const html = reuseCard(data);
+      if (!html) { card.remove(); paintReuseFlags(container, data); return; }
+      card.outerHTML = html;
+      const fresh = container.querySelector('#app-reuse');
+      fresh?.querySelector('#app-reuse-fill')?.addEventListener('click', fillFromPrevious);
+      fresh?.querySelector('#app-reuse-undo')?.addEventListener('click', undoReuse);
+      if (animate && fresh) mo?.stagger([fresh], { distance: 8 });
+      paintReuseFlags(container, data, { animate });
+    };
+    const fillFromPrevious = () => {
+      const prev = data.previous;
+      if (!prev || data.reuse) return;
+      const plan = fillPlan(prev, collect()).filter(key => reuseTarget(container, key));
+      if (!plan.length) { showMsg('info', t('app.reuse.nothing')); return; }
+      for (const key of plan) {
+        if (key === 'pitch') setFieldValue(container, 'pitch', prev.pitch);
+        else if (key.startsWith('q:')) setFieldValue(container, key.slice(2), prev.answers[key.slice(2)]);
+        else setPosition(container, key.slice(4), prev.positions[key.slice(4)]);
+      }
+      const now = collect().positions;
+      data.reuse = {
+        filled: plan,
+        count: plan.length,
+        reworded: (prev.reworded || []).filter(id => plan.includes(`q:${id}`)),
+        restated: (prev.restated || []).filter(id => !now[id]),
+      };
+      captureInto(data);
+      repaintReuse(true);
+    };
+    // Undo empties what the fill put in and you haven't touched since.
+    const undoReuse = () => {
+      const r = data.reuse;
+      if (!r) return;
+      for (const key of r.filled) {
+        if (key.startsWith('pos:')) setPosition(container, key.slice(4), null);
+        else setFieldValue(container, key === 'pitch' ? 'pitch' : key.slice(2), '');
+      }
+      data.reuse = null;
+      captureInto(data);
+      repaintReuse();
+    };
+    container.querySelector('#app-reuse-fill')?.addEventListener('click', fillFromPrevious);
+    container.querySelector('#app-reuse-undo')?.addEventListener('click', undoReuse);
+
+    // Once you edit a reused field it's your answer, so its marks go.
+    const onEdit = (e) => {
+      const r = data.reuse;
+      const host = r && e.target.closest('.appf-field, .vaa-prop');
+      if (!host) return;
+      const key = host.classList.contains('vaa-prop') ? `pos:${host.dataset.prop}`
+        : host.dataset.field === 'pitch' ? 'pitch' : `q:${host.dataset.field}`;
+      const before = r.filled.length + r.restated.length;
+      r.filled = r.filled.filter(k => k !== key);
+      if (key.startsWith('pos:') && host.querySelector('input[type="radio"]:checked')) {
+        r.restated = r.restated.filter(id => id !== key.slice(4));
+      }
+      if (r.filled.length + r.restated.length !== before) paintReuseFlags(container, data);
+    };
+    const root = container.querySelector('.application');
+    root?.addEventListener('input', onEdit);
+    root?.addEventListener('change', onEdit);
+    paintReuseFlags(container, data);
+
     const save = async (status) => {
       const isUpdate = data.application?.status === 'submitted';
       const canSave = isUpdate ? data.canEdit !== false : data.applicationsOpen !== false;
@@ -287,6 +499,8 @@ export async function openApplication(container, onBack) {
       }
       data.application = res.application;
       if (status === 'submitted') {
+        data.reuse = null;     // it's all yours now
+        data.previous = null;
         data.justUpdated = isUpdate;
         render('view');
         // Peak-end: standing for the Council is a big step, and the screen should say so.
@@ -319,6 +533,13 @@ export async function openApplication(container, onBack) {
             if (radio) radio.checked = true;
             const r = el.querySelector('.vaa-rationale');
             if (r && !r.value) r.value = p.rationale || '';
+          }
+          // The AI just set every stance, so none of them is the reused one any more.
+          if (data.reuse) {
+            const now = collect().positions;
+            data.reuse.filled = data.reuse.filled.filter(k => !k.startsWith('pos:'));
+            data.reuse.restated = data.reuse.restated.filter(id => !now[id]);
+            paintReuseFlags(container, data);
           }
           showMsg('ok', t('app.derived.ok'));
         } else {
