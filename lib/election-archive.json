@@ -1,5 +1,5 @@
 {
-  "_note": "Frozen public results of past Council elections, copied from the live /api/election on 2026-12-07 before election 2 took over the tables' live view. Public data only: names, vote counts and receipt codes, exactly as they were published. Never edit a past result here.",
+  "_note": "Frozen public results of past Council elections, copied from the live /api/election on 2026-12-07 before election 2 took over the tables' live view. Public data only: names, vote counts and receipt codes, exactly as they were published. Never edit a past result here. Context added later, from the public announcements, sits in its own fields: 'vacated' names the round-one winner whose seat a runoff filled, and 'changes' lists seats that changed hands after the results.",
   "elections": [
     {
       "election": 1,
@@ -112,6 +112,16 @@
           "seated": [
             "BlazinRaisin",
             "crybabyjeana"
+          ],
+          "vacated": [
+            "chickynugs"
+          ],
+          "changes": [
+            {
+              "date": "2026-06-17",
+              "left": "BlazinRaisin",
+              "joined": "Tounni"
+            }
           ]
         },
         {

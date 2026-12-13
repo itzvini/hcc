@@ -41,6 +41,18 @@ function receiptsBlock(res) {
     </details>`;
 }
 
+// Seats that changed hands after the results went out (an archived race only): who
+// stepped down, when, and who took the seat. The published tally above stays as it was.
+function seatChanges(res) {
+  return (res.changes || []).map(c => {
+    const ms = Date.parse(c.date || '');
+    const date = Number.isFinite(ms) ? fmtCalendarDay(ms) : '';
+    const text = t('apply.result.seatchange')
+      .replace('{left}', c.left).replace('{date}', date).replace('{joined}', c.joined);
+    return `<p class="race-result-note">${esc(text)}</p>`;
+  }).join('');
+}
+
 // Final-result block for one race (only rendered once the server publishes results).
 function resultBlock(res) {
   if (!res) return '';
@@ -57,11 +69,14 @@ function resultBlock(res) {
         <span class="race-tally-name">${row.seated ? '<i aria-hidden="true">✓</i>' : ''}${esc(row.name)}</span>
         <span class="race-tally-votes">${row.votes}</span>
       </div>`).join('');
-    // Runoff result: note the round-1 winner(s) who kept their seat without re-running.
-    const carried = res.runoff && res.carried?.length
-      ? `<p class="race-result-note">${esc(t('apply.result.runoffcarried').replace('{names}', res.carried.join(', ')))}</p>`
-      : '';
-    return `<div class="race-result"><div class="race-tally">${rows}</div>${carried}${turnout}${receiptsBlock(res)}</div>`;
+    // A runoff shows only its own two names, so say why it was held (whose seat it
+    // filled) and which round-1 winner(s) weren't on it.
+    const why = res.runoff ? [
+      res.vacated?.length ? t('apply.result.runoffvacated').replace('{name}', res.vacated.join(', ')) : '',
+      res.carried?.length ? t('apply.result.runoffcarried').replace('{names}', res.carried.join(', ')) : '',
+    ].filter(Boolean).join(' ') : '';
+    const notes = why ? `<p class="race-result-note">${esc(why)}</p>` : '';
+    return `<div class="race-result"><div class="race-tally">${rows}</div>${notes}${seatChanges(res)}${turnout}${receiptsBlock(res)}</div>`;
   }
   // Confirmation race: the two option counts plus the resolved outcome.
   const counts = `
