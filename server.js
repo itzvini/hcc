@@ -6135,6 +6135,50 @@ async function handleMarketplaceApi(request, response, url) {
     return;
   }
 
+  // A wallet failure the browser couldn't explain, reported so it lands in the audit trail.
+  //
+  // Until this existed, a generic "Something went wrong" left its reason in the member's
+  // console and nowhere else, so a ticket about it had nothing to go on. The client sends the
+  // wallet's code, a message it has already trimmed, the flow and the step it reached, and a
+  // support ID the member also sees on screen. A moderator finds the row by
+  // detail->>'ref' (or by wallet and time).
+  //
+  // This row is a CLAIM from a browser, not something this server did, and anyone can send
+  // one. Hence `source: 'client'`, an allowlist on every field, a small body cap and a limit
+  // per IP; nothing reads these rows to decide anything. Long hex is stripped again here
+  // rather than trusting the client to have done it, because a signature must never reach
+  // this table (see lib/market-audit.js).
+  if (pathname === '/api/market/client-error' && request.method === 'POST') {
+    const eWait = rateLimited(`mktclienterr:${ip}`, 12, 10 * 60 * 1000);
+    if (eWait) { sendJson(response, 429, { error: 'rate_limited' }, { 'Retry-After': String(eWait) }); return; }
+    const body = (await readJsonBody(request, 4 * 1024)) || {};
+    const pick = (v, re) => (typeof v === 'string' && re.test(v) ? v : undefined);
+    const ACTIONS = new Set(['sell', 'buy', 'offer', 'accept', 'transfer', 'coin_send']);
+    const CODE = /^(-?\d{1,6}|[A-Z][A-Z0-9_]{1,31})$/;
+    const ref = pick(body.ref, /^[2-9A-HJ-NP-Z]{6}$/);
+    const action = ACTIONS.has(body.action) ? body.action : undefined;
+    if (!ref || !action) { sendJson(response, 400, { error: 'bad_report' }); return; }
+    const message = typeof body.message === 'string'
+      ? body.message.replace(/0x[0-9a-fA-F]{65,}/g, '0x…').replace(/\b[0-9a-fA-F]{65,}\b/g, '…')
+        .replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 200)
+      : undefined;
+    marketAudit.record('client_error', {
+      ok: false, source: 'client', ref, action,
+      step: pick(body.step, /^[a-zA-Z]{1,24}$/),
+      coll: pick(body.coll, /^(creatures|land|all)$/),
+      error: pick(body.code, CODE),
+      innerCode: pick(body.innerCode, CODE),
+      message,
+      tokenId: pick(body.tokenId, /^\d{1,78}$/),
+      chainId: pick(String(body.chainId || '').toLowerCase(), /^0x[0-9a-f]{1,8}$/),
+      client: pick(body.client, /^[\w .\/()+-]{1,60}$/),
+      wallet: pick(String(body.wallet || '').toLowerCase(), HEX_ADDRESS) || null,
+    });
+    response.writeHead(204, { 'Cache-Control': 'no-store' });
+    response.end();
+    return;
+  }
+
   const ORDER_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
   // Prepare a listing: NFT approval tx (first time only) + typed data to sign (gasless).
@@ -11745,7 +11789,8 @@ const server = http.createServer((request, response) => {
 
   if (request.url.startsWith('/api/market/creatures') || request.url.startsWith('/api/market/land')
       || request.url.startsWith('/api/market/all') || request.url.startsWith('/api/market/onramp')
-      || request.url.startsWith('/api/market/portfolio/')) {
+      || request.url.startsWith('/api/market/portfolio/')
+      || request.url.startsWith('/api/market/client-error')) {
     const url = parseRequestUrl(request);
     if (!url) { sendJson(response, 400, { error: 'bad_request' }); return; }
     handleMarketplaceApi(request, response, url).catch(err => {

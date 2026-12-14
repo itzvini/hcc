@@ -5430,6 +5430,41 @@ footer { margin-top: 28px; }
 .trade-status.is-warn span:first-child { color: var(--hr-accent); font-size: 16px; }
 .trade-status a { color: var(--hr-primary); font-weight: 800; text-decoration: underline; }
 
+/* The "Details" line under a wallet error we have no plain sentence for: the wallet's code,
+   a support ID and its trimmed message. Quiet on purpose. The sentence above is what the
+   member reads; this is what they screenshot for a moderator. Markup is <small>/<b>/<code>
+   so the `span:first-child` icon rules above can't reach it. */
+.trade-status:has(.trade-err-detail) { align-items: flex-start; }
+.trade-status:has(.trade-err-detail) > span:first-child { margin-top: 1px; }
+.trade-err-detail {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px;
+  margin-top: 9px; padding-top: 9px; border-top: 1px solid var(--hr-line-strong);
+  font-size: 11.5px; font-weight: 600; line-height: 1.45; color: var(--hr-fg-2);
+  user-select: text; overflow-wrap: anywhere;
+}
+.trade-err-detail > b {
+  font-family: var(--hr-sans); font-size: 10px; font-weight: 800;
+  letter-spacing: var(--hr-tracking-caps); text-transform: uppercase; color: var(--hr-fg-3);
+}
+.trade-err-detail > code,
+.trade-err-detail > .trade-err-detail-ref {
+  padding: 2px 9px; border-radius: var(--hr-radius-pill);
+  font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 11px; font-weight: 700;
+  white-space: nowrap;
+}
+.trade-err-detail > code { color: var(--hr-alert); background: var(--hr-alert-15); border: 1px solid rgba(255,91,149,.32); }
+.trade-err-detail > .trade-err-detail-ref {
+  color: var(--hr-fg-0); background: rgba(255,255,255,.06); border: 1px solid var(--hr-line-strong);
+  letter-spacing: .04em;
+}
+.trade-err-detail > .trade-err-detail-msg {
+  flex: 1 1 100%;
+  font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 11px; color: var(--hr-fg-1);
+}
+@media (max-width: 520px) {
+  .trade-err-detail > code, .trade-err-detail > .trade-err-detail-ref { white-space: normal; }
+}
+
 /* Transfer recipient checks */
 .trade-field-label {
   display: block; font-family: var(--hr-sans); font-weight: 700; font-size: 12.5px;

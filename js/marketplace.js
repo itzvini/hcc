@@ -95,8 +95,8 @@ import {
 import {
   eth, C, onZk, onRightChain, word,
   readBalance, ownerOf, readErc20, readNative, readGasPrice, readAllowance, waitForReceipt,
-  ensureNetwork, switchToChain, friendlyError,
-  expectedChainHex, setExpectedChainHex, mmBuggyVersion, setMmBuggyVersion,
+  ensureNetwork, switchToChain, friendlyError, walletFailure,
+  expectedChainHex, setExpectedChainHex, mmBuggyVersion, setMmBuggyVersion, setWalletClient,
 } from './market/core/chain.js';
 import { provide } from './market/core/bus.js';
 // The two money flows are views of their own now (/trade/add-funds, /trade/cash-out), each
@@ -871,6 +871,7 @@ async function detectWalletBug() {
   if (!eth()) return;
   try {
     const v = String(await eth().request({ method: 'web3_clientVersion' }) || '');
+    setWalletClient(v);
     const m = v.match(/MetaMask\/v?(\d+)\.(\d+)\.(\d+)/i);
     if (m) {
       const ver = [Number(m[1]), Number(m[2]), Number(m[3])];
@@ -2005,6 +2006,34 @@ function holderCardHtml(wallet) {
     </button>`;
 }
 
+// --- Wallet failures in a status box ---
+
+/**
+ * A caught wallet error as status-box state: { msg, detail }. `msg` is friendlyError's
+ * sentence; `detail` is null when that sentence explains the failure, and otherwise holds the
+ * wallet's code, a trimmed message and a support ID (walletFailure in chain.js, which also
+ * reports it to the audit trail). `step` is the phase the flow was in when it threw.
+ */
+function failState(err, action, step, tokenId) {
+  return walletFailure(err, { action, step, coll, tokenId });
+}
+
+/**
+ * The small "Details" line under an error sentence, or '' when there is none. Built from
+ * <small>/<b>/<code> with no span in first place, so the status box's `span:first-child`
+ * icon rule can't restyle it. Every value goes through esc(): the message is the wallet's.
+ */
+function errDetailHtml(st) {
+  const d = st?.detail;
+  if (!d) return '';
+  const code = d.code != null ? t('trade.err.detail.code').replace('{code}', d.innerCode ? `${d.code} / ${d.innerCode}` : d.code) : '';
+  return `<small class="trade-err-detail"><b>${esc(t('trade.err.detail'))}</b>`
+    + (code ? `<code>${esc(code)}</code>` : '')
+    + `<span class="trade-err-detail-ref">${esc(t('trade.err.detail.ref').replace('{ref}', d.ref))}</span>`
+    + (d.message ? `<span class="trade-err-detail-msg">${esc(d.message)}</span>` : '')
+    + '</small>';
+}
+
 // --- Buy flow ---
 
 function buyStatusHtml() {
@@ -2025,7 +2054,7 @@ function buyStatusHtml() {
     const onramp = buyState.onramp
       ? `<button class="trade-funds-btn" data-act="onramp" data-chain="${esc(buyState.onramp.chain)}" data-token="${esc(buyState.onramp.token)}" data-fiat="${esc(String(buyState.onramp.fiat || ''))}" type="button" style="margin-top:12px">${esc(t('trade.onramp.btn'))} ${ico('card', 15)}</button>`
       : '';
-    return `<div class="trade-status is-error"><span aria-hidden="true">${ico('alert', 17)}</span><span>${esc(buyState.msg)}</span></div>${onramp}`;
+    return `<div class="trade-status is-error"><span aria-hidden="true">${ico('alert', 17)}</span><span>${esc(buyState.msg)}${errDetailHtml(buyState)}</span></div>${onramp}`;
   }
   if (buyState.phase === 'funds') return fundsHelpHtml();
   if (buyState.phase === 'gas') return gasHelpHtml();
@@ -3540,7 +3569,7 @@ async function handleBuyLand(it) {
     setBuy('error', { msg: t('trade.err.unavailable') });
   } catch (err) {
     console.error('LAND buy failed:', err);
-    setBuy('error', { msg: friendlyError(err) });
+    setBuy('error', failState(err, 'buy', buyState?.phase, it.tokenId));
   }
 }
 
@@ -3620,7 +3649,7 @@ async function handleBuy(listingId) {
     setBuy('error', { msg: t('trade.err.unavailable') });
   } catch (err) {
     console.error('Buy failed:', err);
-    setBuy('error', { msg: friendlyError(err) });
+    setBuy('error', failState(err, 'buy', buyState?.phase, it.tokenId));
   }
 }
 
@@ -3796,7 +3825,7 @@ function offerStatusHtml() {
   // Backing the bid is one thing; paying for the approval that a first-time bid needs is
   // another, and it's paid in IMX.
   if (offerState.phase === 'gas')   return gasHelpHtml();
-  if (offerState.phase === 'error') return `<div class="trade-status is-error"><span aria-hidden="true">${ico('alert', 17)}</span><span>${esc(offerState.msg)}</span></div>`;
+  if (offerState.phase === 'error') return `<div class="trade-status is-error"><span aria-hidden="true">${ico('alert', 17)}</span><span>${esc(offerState.msg)}${errDetailHtml(offerState)}</span></div>`;
   return `<div class="trade-status is-info"><span class="trade-mini-spin" aria-hidden="true"></span><span>${esc(t(STEP[offerState.phase]))}</span></div>`;
 }
 function acceptStatusHtml() {
@@ -3824,7 +3853,7 @@ function acceptStatusHtml() {
   // Selling into a bid is an on-chain fulfilment on zkEVM, so it always costs IMX — and a
   // holder with an empty wallet being offered money is exactly who gets stuck here.
   if (acceptState.phase === 'gas')   return gasHelpHtml();
-  if (acceptState.phase === 'error') return `<div class="trade-status is-error"><span aria-hidden="true">${ico('alert', 17)}</span><span>${esc(acceptState.msg)}</span></div>`;
+  if (acceptState.phase === 'error') return `<div class="trade-status is-error"><span aria-hidden="true">${ico('alert', 17)}</span><span>${esc(acceptState.msg)}${errDetailHtml(acceptState)}</span></div>`;
   return `<div class="trade-status is-info"><span class="trade-mini-spin" aria-hidden="true"></span><span>${esc(t(STEP[acceptState.phase]))}</span></div>`;
 }
 
@@ -3987,7 +4016,7 @@ function landAcceptStatusHtml() {
         ${unwrapStatusHtml()}
       </div>`;
   }
-  if (landAcceptState.phase === 'error') return `<div class="trade-status is-error"><span aria-hidden="true">${ico('alert', 17)}</span><span>${esc(landAcceptState.msg)}</span></div>`;
+  if (landAcceptState.phase === 'error') return `<div class="trade-status is-error"><span aria-hidden="true">${ico('alert', 17)}</span><span>${esc(landAcceptState.msg)}${errDetailHtml(landAcceptState)}</span></div>`;
   return `<div class="trade-status is-info"><span class="trade-mini-spin" aria-hidden="true"></span><span>${esc(t(STEP[landAcceptState.phase]))}</span></div>`;
 }
 async function handleAcceptLandOffer(orderHash, protocolAddress, tokenId, netEth) {
@@ -4039,7 +4068,7 @@ async function handleAcceptLandOffer(orderHash, protocolAddress, tokenId, netEth
     setLandAccept('error', { msg: t('trade.err.acceptUnavailable') });
   } catch (err) {
     console.error('Accept LAND offer failed:', err);
-    setLandAccept('error', { msg: friendlyError(err) });
+    setLandAccept('error', failState(err, 'accept', landAcceptState?.phase, tokenId));
   } finally {
     landAcceptBusy = false;
     patchSellView();
@@ -4362,7 +4391,7 @@ async function handleMakeOffer(tokenId, priceRaw, ctx) {
     if (tokenId != null) loadTokenOffers(tokenId); else loadCollOffers({ force: true });
   } catch (err) {
     console.error('Make offer failed:', err);
-    setOffer('error', { msg: friendlyError(err) });
+    setOffer('error', failState(err, 'offer', offerState?.phase, tokenId));
   }
 }
 
@@ -4386,7 +4415,7 @@ function landOfferStatusHtml() {
     sign: 'trade.landoffer.sign', create: 'trade.offer.create',
   };
   if (landOfferState.phase === 'done')  return `<div class="trade-status is-ok"><span aria-hidden="true">${ico('check', 17)}</span><span>${esc(t('trade.landoffer.done'))}</span></div>`;
-  if (landOfferState.phase === 'error') return `<div class="trade-status is-error"><span aria-hidden="true">${ico('alert', 17)}</span><span>${esc(landOfferState.msg)}</span></div>`;
+  if (landOfferState.phase === 'error') return `<div class="trade-status is-error"><span aria-hidden="true">${ico('alert', 17)}</span><span>${esc(landOfferState.msg)}${errDetailHtml(landOfferState)}</span></div>`;
   return `<div class="trade-status is-info"><span class="trade-mini-spin" aria-hidden="true"></span><span>${esc(t(STEP[landOfferState.phase] || 'trade.offer.preparing'))}</span></div>`;
 }
 async function handleMakeLandOffer(priceRaw) {
@@ -4443,7 +4472,7 @@ async function handleMakeLandOffer(priceRaw) {
     loadLandMyOffers(); // surface the offer you just placed in "your offers"
   } catch (err) {
     console.error('Make LAND offer failed:', err);
-    setLandOffer('error', { msg: friendlyError(err) });
+    setLandOffer('error', failState(err, 'offer', landOfferState?.phase));
   }
 }
 
@@ -4519,7 +4548,7 @@ async function handleAcceptOffer(offerId, tokenId) {
     setAccept('error', { msg: t('trade.err.acceptUnavailable') });
   } catch (err) {
     console.error('Accept offer failed:', err);
-    setAccept('error', { msg: friendlyError(err) });
+    setAccept('error', failState(err, 'accept', acceptState?.phase, tokenId));
   } finally {
     acceptBusyId = null;
     patchModal(); patchSellView(); patchCollStrip(); patchDashboardView();
@@ -6595,7 +6624,7 @@ function sellStatusHtml() {
     return `<div class="trade-status is-ok"><span aria-hidden="true">${ico('check', 17)}</span><span>${esc(t(skey('trade.sell.done')))}${partial}</span></div>`;
   }
   if (sellState.phase === 'error') {
-    return `<div class="trade-status is-error"><span aria-hidden="true">${ico('alert', 17)}</span><span>${esc(sellState.msg)}</span></div>`;
+    return `<div class="trade-status is-error"><span aria-hidden="true">${ico('alert', 17)}</span><span>${esc(sellState.msg)}${errDetailHtml(sellState)}</span></div>`;
   }
   if (sellState.phase === 'gas') return gasHelpHtml();
   return `<div class="trade-status is-info"><span class="trade-mini-spin" aria-hidden="true"></span><span>${esc(t(skey(STEP_KEY[sellState.phase])))}</span></div>`;
@@ -8457,12 +8486,12 @@ function massStatusHtml() {
     return `<div class="trade-status is-info"><span class="trade-mini-spin" aria-hidden="true"></span><span>${esc(step)}${m.failed.length ? ` · ${esc(t('trade.mass.failedSoFar').replace('{f}', String(m.failed.length)))}` : ''}</span></div>`;
   }
   if (m.phase === 'error') {
-    return `<div class="trade-status is-error"><span aria-hidden="true">${ico('alert', 17)}</span><span>${esc(m.msg)}</span></div>`;
+    return `<div class="trade-status is-error"><span aria-hidden="true">${ico('alert', 17)}</span><span>${esc(m.msg)}${errDetailHtml(m)}</span></div>`;
   }
   if (m.phase === 'done') {
     const okMsg = t(`trade.mass.${m.kind}.done`).replace('{ok}', String(m.ok)).replace('{n}', String(m.total));
     const failMsg = m.failed.length ? ` ${t('trade.mass.doneFailed').replace('{f}', String(m.failed.length))}` : '';
-    return `<div class="trade-status ${m.failed.length ? 'is-warn' : 'is-ok'}"><span aria-hidden="true">${m.failed.length ? ico('alert', 17) : ico('check', 17)}</span><span>${esc(okMsg)}${esc(failMsg)}</span></div>`;
+    return `<div class="trade-status ${m.failed.length ? 'is-warn' : 'is-ok'}"><span aria-hidden="true">${m.failed.length ? ico('alert', 17) : ico('check', 17)}</span><span>${esc(okMsg)}${esc(failMsg)}${m.failed.length ? errDetailHtml(m) : ''}</span></div>`;
   }
   return '';
 }
@@ -8851,7 +8880,7 @@ function coinSendStatusHtml() {
   const link = st.hash
     ? ` <a href="${esc(txExplorerUrl(st.hash))}" target="_blank" rel="noopener">${esc(t('trade.status.view'))} ${ico('external', 12)}</a>`
     : '';
-  if (st.phase === 'error') return `<div class="trade-status is-error"><span aria-hidden="true">${ico('alert', 17)}</span><span>${esc(st.msg)}${link}</span></div>`;
+  if (st.phase === 'error') return `<div class="trade-status is-error"><span aria-hidden="true">${ico('alert', 17)}</span><span>${esc(st.msg)}${link}${errDetailHtml(st)}</span></div>`;
   if (st.phase === 'done') return `<div class="trade-status is-ok"><span aria-hidden="true">${ico('check', 17)}</span><span>${esc(t(skey('trade.xfer.imx.sent.p')))}${link}</span></div>`;
   const key = st.phase === 'send' ? 'trade.xfer.imx.confirm' : skey('trade.xfer.imx.sending');
   return `<div class="trade-status is-info"><span class="trade-mini-spin" aria-hidden="true"></span><span>${esc(t(key))}${link}</span></div>`;
@@ -9184,7 +9213,7 @@ async function handleSell(form) {
     refreshAfterTx();      // "my listings" + picker + browse; retries as the orderbook indexes
   } catch (err) {
     console.error('Sell failed:', err);
-    setSell('error', { msg: friendlyError(err) });
+    setSell('error', failState(err, 'sell', sellState?.phase, sellSel));
   }
 }
 
@@ -9270,7 +9299,7 @@ async function handleSellLand(form) {
     refreshAfterTx();
   } catch (err) {
     console.error('LAND sell failed:', err);
-    setSell('error', { msg: friendlyError(err) });
+    setSell('error', failState(err, 'sell', sellState?.phase, sellSel));
   }
 }
 
@@ -9780,14 +9809,14 @@ async function handleCoinSend(form) {
   } catch (err) {
     if (isUserReject(err)) { xferSendState = null; patchTransferSide(); return; }
     console.error('Coin send failed:', err);
-    set('error', { msg: friendlyError(err) });
+    set('error', failState(err, 'coin_send', xferSendState?.phase));
   }
 }
 
 async function handleMassTransfer(form) {
   if (massState && massState.kind === 'transfer' && massState.phase === 'run') return;
   const to = (form.querySelector('#trade-to').value || '').trim().toLowerCase();
-  const setError = msg => { massState = { kind: 'transfer', total: 0, i: 0, ok: 0, failed: [], phase: 'error', msg }; patchTransferStatus(); };
+  const setError = (msg, detail = null) => { massState = { kind: 'transfer', total: 0, i: 0, ok: 0, failed: [], phase: 'error', msg, detail }; patchTransferStatus(); };
   // Belt and braces — the button is disabled unless these hold, but state can race.
   if (!transferSet.size)  return setError(t(skey('trade.err.noTransferSel')));
   if (!IS_ADDR.test(to))  return setError(t('trade.err.badAddr'));
@@ -9800,7 +9829,7 @@ async function handleMassTransfer(form) {
   patchTransferStatus();
   try {
     await switchToChain(C().chainHex); // ownerOf + transfer both read/write via the wallet
-  } catch (err) { setError(friendlyError(err)); return; }
+  } catch (err) { const f = failState(err, 'transfer', 'switch'); setError(f.msg, f.detail); return; }
   // On zkEVM a transfer burns native IMX for gas — one guided top-up up front beats N cryptic
   // MetaMask "not enough IMX" popups mid-batch. (LAND settles on mainnet ETH — separate path.)
   if (coll === 'creatures') {
@@ -9820,6 +9849,8 @@ async function handleMassTransfer(form) {
     } catch (err) {
       if (isUserReject(err)) break; // stop; keep the rest picked so they can resume
       console.error('Mass transfer failed for', tokenId, err);
+      const f = failState(err, 'transfer', 'send', tokenId);
+      if (f.detail) massState.detail = f.detail; // the summary shows the latest unexplained one
       massState.failed.push(tokenId); patchTransferStatus();
     }
   }

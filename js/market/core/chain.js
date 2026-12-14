@@ -10,6 +10,7 @@ import {
   SEL_BALANCE_OF, SEL_OWNER_OF, SEL_ALLOWANCE,
 } from './consts.js';
 import { account, chainId, coll, setChainId } from './state.js';
+import { walletErrorKind, walletErrorDetail, makeRef } from './wallet-error.js';
 
 /** The injected provider, or undefined when no wallet is installed. */
 export const eth = () => window.ethereum;
@@ -34,6 +35,10 @@ export function word(v) {
 // "cancel" is explained as the wallet's bug rather than left to read as the user's mistake.
 export let mmBuggyVersion = null;
 export function setMmBuggyVersion(v) { mmBuggyVersion = v; }
+// The wallet's own name and version (web3_clientVersion, "MetaMask/v13.34.0"), from the same
+// sniff. Only sent with a failure report: a bug that lives in one wallet build shows up there.
+export let walletClient = null;
+export function setWalletClient(v) { walletClient = v ? String(v).slice(0, 60) : null; }
 
 // --- Reads ----------------------------------------------------------------------------
 
@@ -151,15 +156,53 @@ export async function switchToChain(hex) {
 
 /** Map a wallet/provider error to a friendly, actionable message — never a raw revert. */
 export function friendlyError(err) {
-  const code = err?.code;
-  const msg  = (err?.message || '').toLowerCase();
-  if (code === 4001 || /user rejected|user denied|rejected the request/.test(msg)) {
+  switch (walletErrorKind(err)) {
     // On buggy MetaMask builds a "cancel" is often forced by the phantom insufficient-
     // IMX block — say so, or the user blames themselves (or us).
-    return t('trade.err.rejected') + (mmBuggyVersion ? ` ${t('trade.err.mmBugHint')}` : '');
+    case 'rejected': return t('trade.err.rejected') + (mmBuggyVersion ? ` ${t('trade.err.mmBugHint')}` : '');
+    case 'pending':  return t('trade.err.pending');
+    case 'gas':      return t('trade.err.gas');
+    case 'network':  return t('trade.err.network');
+    default:         return t('trade.err.generic');
   }
-  if (code === -32002 || /already pending|already processing|request already/.test(msg)) return t('trade.err.pending');
-  if (/insufficient funds|insufficient balance|gas required|exceeds balance/.test(msg)) return t('trade.err.gas');
-  if (code === 4902 || /unrecognized chain|wrong network/.test(msg)) return t('trade.err.network');
-  return t('trade.err.generic');
+}
+
+/**
+ * friendlyError, plus a trail for the one case it can't explain.
+ *
+ * Returns { msg, detail }. A reject, a pending request, a gas shortfall or a wrong network
+ * gets its own sentence and detail: null, because the sentence already says what to do.
+ * Anything else used to end at "Something went wrong" with the reason only in the console,
+ * where neither the member nor a moderator could see it (a December 2026 ticket: a
+ * first-time approval that never broadcast). Now it also carries the wallet's code, a
+ * trimmed message and a support ID, and the same three go to the server's audit trail.
+ *
+ * `ctx` names the flow for the report: { action, step, tokenId }. `step` is the phase the
+ * flow was in when it threw ('approve', 'sign', ...), which says how far it got.
+ */
+export function walletFailure(err, ctx = {}) {
+  const msg = friendlyError(err);
+  if (walletErrorKind(err)) return { msg, detail: null };
+  const detail = { ...walletErrorDetail(err), ref: makeRef() };
+  reportWalletError(detail, ctx);
+  return { msg, detail };
+}
+
+// Fire and forget. Never awaited and never allowed to throw: a report that fails must not
+// turn one error into two, and the member's next click must not wait on it. No signature,
+// typed data or calldata goes in here, only what walletErrorDetail already tidied.
+function reportWalletError(detail, ctx) {
+  try {
+    fetch('/api/market/client-error', {
+      method: 'POST',
+      keepalive: true, // survives the member closing the tab right after the error
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        ref: detail.ref, code: detail.code, innerCode: detail.innerCode, message: detail.message,
+        action: ctx.action, step: ctx.step, coll: ctx.coll || coll,
+        tokenId: ctx.tokenId != null ? String(ctx.tokenId) : undefined,
+        wallet: account || undefined, chainId: chainId || undefined, client: walletClient || undefined,
+      }),
+    }).catch(() => {});
+  } catch { /* no fetch, or a body that won't serialize: the UI line still shows */ }
 }
