@@ -149,11 +149,27 @@ export async function switchToChain(hex) {
 
 // --- Errors -------------------------------------------------------------------------------
 
-/** Map a wallet/provider error to a friendly, actionable message — never a raw revert. */
-export function friendlyError(err) {
+/**
+ * The wallet's own reason, short enough for a status line. MetaMask wraps node errors as
+ * -32603 "Internal JSON-RPC error." with the real cause underneath in `data`, so dig for it.
+ */
+function errReason(err) {
+  const inner = err?.data?.originalError || err?.data || err?.error || err?.cause;
+  const code = inner?.code ?? err?.code;
+  const raw = inner?.message || err?.shortMessage || err?.message || (typeof err === 'string' ? err : '');
+  const text = String(raw || '').replace(/\s+/g, ' ').trim().slice(0, 160);
+  return { code, text, all: `${err?.message || ''} ${inner?.message || ''}`.toLowerCase() };
+}
+
+/**
+ * Map a wallet/provider error to a friendly, actionable message — never a raw revert.
+ * `step` names where the flow was when it failed (prepare, approve, sign, create…).
+ */
+export function friendlyError(err, step) {
   const code = err?.code;
-  const msg  = (err?.message || '').toLowerCase();
-  if (code === 4001 || /user rejected|user denied|rejected the request/.test(msg)) {
+  const { code: innerCode, text, all: msg } = errReason(err);
+  // Ledger answers 0x6985 when the person declines on the device itself.
+  if (code === 4001 || /user rejected|user denied|rejected the request|0x6985/.test(msg)) {
     // On buggy MetaMask builds a "cancel" is often forced by the phantom insufficient-
     // IMX block — say so, or the user blames themselves (or us).
     return t('trade.err.rejected') + (mmBuggyVersion ? ` ${t('trade.err.mmBugHint')}` : '');
@@ -163,5 +179,13 @@ export function friendlyError(err) {
   // A signature request for another chain's order: MetaMask says "Provided chainId … must
   // match the active chainId …", other wallets word it differently but mention the chain id.
   if (code === 4902 || /unrecognized chain|wrong network|must match the active chain|chainid.*(mismatch|does not match)/.test(msg)) return t('trade.err.network');
-  return t('trade.err.generic');
+  // A Seaport order is a large EIP-712 message the Ledger Ethereum app will only sign with
+  // blind signing on; with it off the device answers 0x6a80 and MetaMask passes that through.
+  if (/ledger|blind sign|0x6a80|0x6a83|0x6511|0x6b0c/.test(msg)) return t('trade.err.ledger');
+  // fetch() rejects with a bare TypeError when the request never reached us.
+  if (err instanceof TypeError && /failed to fetch|networkerror|load failed|network request failed/.test(msg)) return t('trade.err.offline');
+  // Anything else: still the generic line, but carrying the wallet's own words and the step,
+  // so a screenshot sent to support says what actually went wrong.
+  const detail = [step, innerCode != null ? String(innerCode) : null, text].filter(Boolean).join(' · ');
+  return detail ? `${t('trade.err.generic')} ${t('trade.err.detail').replace('{d}', detail)}` : t('trade.err.generic');
 }

@@ -9188,8 +9188,8 @@ async function handleSell(form) {
     form.reset();
     refreshAfterTx();      // "my listings" + picker + browse; retries as the orderbook indexes
   } catch (err) {
-    console.error('Sell failed:', err);
-    setSell('error', { msg: friendlyError(err) });
+    console.error('Sell failed at', sellState?.phase, err);
+    setSell('error', { msg: friendlyError(err, sellState?.phase) });
   }
 }
 
@@ -9274,8 +9274,8 @@ async function handleSellLand(form) {
     // captures the freshly-listed parcel on the On-sale browse.
     refreshAfterTx();
   } catch (err) {
-    console.error('LAND sell failed:', err);
-    setSell('error', { msg: friendlyError(err) });
+    console.error('LAND sell failed at', sellState?.phase, err);
+    setSell('error', { msg: friendlyError(err, sellState?.phase) });
   }
 }
 
