@@ -9139,6 +9139,11 @@ async function handleSell(form) {
 
   try {
     setSell('prepare');
+    // The order is an EIP-712 Seaport order on zkEVM: a wallet sitting on any other chain
+    // refuses to sign it ("chainId must match the active chainId") and the member only ever
+    // saw the generic error. Same guard the LAND sell and the transfer flows already use;
+    // a no-op when the wallet is already there.
+    await switchToChain(ZK_CHAIN_ID_HEX);
     const res = await fetch('/api/market/creatures/sell/prepare', {
       method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
       body: JSON.stringify({ makerAddress: account, tokenId: sellSel, currency: pay.currency, price: pay.price }),
@@ -9286,7 +9291,7 @@ const isUserReject = err => err?.code === 4001 || /user (rejected|denied)/i.test
 // sell uses. Throws on failure (with `.friendly`), `.gas` on IMX shortfall, or 4001 on reject.
 async function listOne(tokenId, currency, price, durationDays, destination) {
   const isLand = coll === 'land';
-  if (isLand) await switchToChain('0x1');
+  await switchToChain(isLand ? '0x1' : ZK_CHAIN_ID_HEX); // sign where the order settles (no-op if already there)
   const res = await fetch(isLand ? '/api/market/land/sell/prepare' : '/api/market/creatures/sell/prepare', {
     method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
     body: JSON.stringify(isLand

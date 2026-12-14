@@ -160,6 +160,8 @@ export function friendlyError(err) {
   }
   if (code === -32002 || /already pending|already processing|request already/.test(msg)) return t('trade.err.pending');
   if (/insufficient funds|insufficient balance|gas required|exceeds balance/.test(msg)) return t('trade.err.gas');
-  if (code === 4902 || /unrecognized chain|wrong network/.test(msg)) return t('trade.err.network');
+  // A signature request for another chain's order: MetaMask says "Provided chainId … must
+  // match the active chainId …", other wallets word it differently but mention the chain id.
+  if (code === 4902 || /unrecognized chain|wrong network|must match the active chain|chainid.*(mismatch|does not match)/.test(msg)) return t('trade.err.network');
   return t('trade.err.generic');
 }
