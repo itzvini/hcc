@@ -4,6 +4,9 @@
 // Pure on purpose: no DOM, no i18n, no network. chain.js turns the result into copy and a
 // report; Node tests it as is (test/wallet-error.test.mjs).
 
+/** The code wallet-guard.js gives a request the wallet never answered. */
+export const WALLET_STALLED = 'WALLET_STALLED';
+
 /**
  * The failures we can explain in plain words, or null for everything else. friendlyError
  * maps each kind to its own sentence; null is the generic "something went wrong" case.
@@ -12,6 +15,12 @@ export function walletErrorKind(err) {
   const code = err?.code;
   const msg = String(err?.message || '').toLowerCase();
   if (code === 4001 || /user rejected|user denied|rejected the request/.test(msg)) return 'rejected';
+  // 4100: MetaMask hasn't given this site the account, or the network, it was asked to use.
+  // Newer builds grant a site accounts and networks one by one, so a site can read balances
+  // and show the account as connected while every send is refused (a December 2026 ticket).
+  if (code === 4100 || /has not been authori[sz]ed/.test(msg)) return 'unauthorized';
+  // No answer at all (wallet-guard.js), or the wallet says the page's link to it is down.
+  if (code === WALLET_STALLED || code === 4900) return 'stalled';
   if (code === -32002 || /already pending|already processing|request already/.test(msg)) return 'pending';
   if (/insufficient funds|insufficient balance|gas required|exceeds balance/.test(msg)) return 'gas';
   if (code === 4902 || /unrecognized chain|wrong network/.test(msg)) return 'network';

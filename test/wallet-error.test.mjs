@@ -16,6 +16,17 @@ test('known failures keep their own kind (and so get no details line)', () => {
   assert.equal(walletErrorKind(undefined), null);
 });
 
+test('a site MetaMask has not authorized reads as unauthorized, not generic', () => {
+  // The exact error from the December 2026 ticket's console.
+  assert.equal(walletErrorKind({ code: 4100, message: 'The requested account and/or method has not been authorized by the user.' }), 'unauthorized');
+  assert.equal(walletErrorKind({ message: 'The requested method has not been authorised by the user.' }), 'unauthorized');
+});
+
+test('a wallet that never answers, or says it is disconnected, reads as stalled', () => {
+  assert.equal(walletErrorKind({ code: 'WALLET_STALLED', message: 'The wallet stopped answering this page.' }), 'stalled');
+  assert.equal(walletErrorKind({ code: 4900, message: 'Disconnected' }), 'stalled');
+});
+
 test('MetaMask -32603: the reason under data wins over the vague top message', () => {
   const d = walletErrorDetail({
     code: -32603, message: 'Internal JSON-RPC error.',

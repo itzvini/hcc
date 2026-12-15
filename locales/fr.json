@@ -265,6 +265,8 @@
   "trade.status.sent": "Envoyé ! Votre transfert est en route.",
   "trade.status.view": "Voir sur l'explorateur",
   "trade.err.rejected": "Vous avez annulé dans MetaMask. Quand vous êtes prêt, touchez à nouveau le bouton et choisissez Confirmer dans la fenêtre.",
+  "trade.err.unauthorized": "MetaMask n'a pas donné à ce site l'accès à ce compte ou à ce réseau. Ouvrez MetaMask, déconnectez ce site, puis touchez Connecter MetaMask ici et autorisez le compte et le réseau.",
+  "trade.err.stalled": "MetaMask ne répond plus à cette page, ce qui peut arriver après une mise à jour. Rechargez la page et réessayez.",
   "trade.err.pending": "MetaMask a déjà une demande ouverte. Ouvrez l'extension MetaMask, terminez ou rejetez la demande en attente, puis réessayez.",
   "trade.err.gas": "Vous n'avez pas assez d'IMX sur Immutable zkEVM pour payer les frais de gas du réseau. Ajoutez un peu d'IMX (une toute petite somme suffit) et réessayez.",
   "trade.err.network": "Impossible de passer sur Immutable zkEVM. Approuvez le réseau dans MetaMask et réessayez.",

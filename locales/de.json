@@ -265,6 +265,8 @@
   "trade.status.sent": "Gesendet! Dein Transfer ist unterwegs.",
   "trade.status.view": "Im Explorer ansehen",
   "trade.err.rejected": "Du hast in MetaMask abgebrochen. Wenn du so weit bist, tippe noch einmal auf den Button und wähle im Pop-up „Bestätigen“.",
+  "trade.err.unauthorized": "MetaMask hat dieser Seite keinen Zugriff auf dieses Konto oder dieses Netzwerk gegeben. Öffne MetaMask, trenne diese Seite, tippe dann hier auf „MetaMask verbinden“ und erlaube Konto und Netzwerk.",
+  "trade.err.stalled": "MetaMask antwortet dieser Seite nicht mehr. Das kann nach einem Update passieren. Lade die Seite neu und versuch es noch einmal.",
   "trade.err.pending": "In MetaMask ist schon eine Anfrage offen. Öffne die MetaMask-Erweiterung, schließ die offene Anfrage ab oder lehne sie ab und versuch es dann noch einmal.",
   "trade.err.gas": "Du hast nicht genug IMX auf Immutable zkEVM für die Gasgebühr des Netzwerks. Füg etwas IMX hinzu (eine winzige Menge reicht) und versuch es noch einmal.",
   "trade.err.network": "Der Wechsel zu Immutable zkEVM hat nicht geklappt. Genehmige das Netzwerk in MetaMask und versuch es erneut.",

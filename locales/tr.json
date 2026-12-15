@@ -265,6 +265,8 @@
   "trade.status.sent": "Gönderildi! Transferin yolda.",
   "trade.status.view": "Explorer'da gör",
   "trade.err.rejected": "MetaMask'te iptal ettin. Hazır olduğunda düğmeye tekrar dokun ve açılan pencerede Onayla'yı seç.",
+  "trade.err.unauthorized": "MetaMask bu siteye bu hesap ya da bu ağ için erişim vermemiş. MetaMask'i aç, bu sitenin bağlantısını kes, sonra burada MetaMask'i bağla'ya dokun ve hesaba ve ağa izin ver.",
+  "trade.err.stalled": "MetaMask bu sayfaya yanıt vermeyi bıraktı. Bu, bir güncellemeden sonra olabilir. Sayfayı yenile ve tekrar dene.",
   "trade.err.pending": "MetaMask'te zaten açık bir istek var. MetaMask eklentisini aç, bekleyen isteği tamamla ya da reddet, sonra tekrar dene.",
   "trade.err.gas": "Ağ gas ücretini karşılamak için Immutable zkEVM'de yeterli IMX'in yok. Biraz IMX ekle (çok küçük bir miktar yeter) ve tekrar dene.",
   "trade.err.network": "Immutable zkEVM'e geçilemedi. MetaMask'te ağı onayla ve tekrar dene.",

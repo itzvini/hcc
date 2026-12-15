@@ -11,9 +11,23 @@ import {
 } from './consts.js';
 import { account, chainId, coll, setChainId } from './state.js';
 import { walletErrorKind, walletErrorDetail, makeRef } from './wallet-error.js';
+import { guardProvider } from './wallet-guard.js';
 
-/** The injected provider, or undefined when no wallet is installed. */
-export const eth = () => window.ethereum;
+// One guard per provider object, so a flag set on what eth() returns (wireProviderEvents
+// marks it wired) is still there on the next call.
+const guarded = new WeakMap();
+
+/**
+ * The injected provider, wrapped so no request can hang forever (wallet-guard.js), or
+ * undefined when no wallet is installed. It offers request, on and removeListener.
+ */
+export const eth = () => {
+  const p = window.ethereum;
+  if (!p) return undefined;
+  let g = guarded.get(p);
+  if (!g) { g = guardProvider(p); guarded.set(p, g); }
+  return g;
+};
 
 /** The active collection's config: API base, chain, contract, label key. */
 export const C = () => COLLECTIONS[coll];
@@ -160,6 +174,8 @@ export function friendlyError(err) {
     // On buggy MetaMask builds a "cancel" is often forced by the phantom insufficient-
     // IMX block — say so, or the user blames themselves (or us).
     case 'rejected': return t('trade.err.rejected') + (mmBuggyVersion ? ` ${t('trade.err.mmBugHint')}` : '');
+    case 'unauthorized': return t('trade.err.unauthorized');
+    case 'stalled':  return t('trade.err.stalled');
     case 'pending':  return t('trade.err.pending');
     case 'gas':      return t('trade.err.gas');
     case 'network':  return t('trade.err.network');
