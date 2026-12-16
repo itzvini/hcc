@@ -3075,6 +3075,7 @@
   "vote.profile.back": "Zurück zu den Matches",
   "vote.profile.positions": "Wo sie stehen",
   "vote.profile.answers": "In eigenen Worten",
+  "vote.english": "Englische Übersetzung",
   "vote.profile.locked": "Die schriftlichen Antworten bleiben während der Kandidaturphase verborgen und werden öffentlich, wenn die Abstimmung öffnet. Bis dahin kannst du oben vergleichen, wo die Kandidaten stehen.",
   "vote.profile.err": "Wir konnten diesen Kandidaten nicht laden. Versuch es gleich noch einmal.",
   "vote.empty": "Noch haben keine Kandidaten eingereicht. Schau wieder vorbei, wenn das Feld steht.",

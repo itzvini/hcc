@@ -42,6 +42,14 @@ function esc(s) {
     ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
+// The English version of a text its candidate wrote in another language, shown under the
+// original. Nothing when there isn't one.
+function englishLine(en) {
+  return en
+    ? `<span class="cand-en"><span class="cand-en-label">${esc(t('vote.english'))}</span><span lang="en">${esc(en)}</span></span>`
+    : '';
+}
+
 // Highrise icon URLs are versioned and 404 the moment a member restyles their look, so
 // an avatar <img> can fail even when the server sent one. `error` doesn't bubble, so
 // catch it in the capture phase and fall back to the initial carried in data-initial —
@@ -176,7 +184,7 @@ function candidateCard(r, rank, votingOpen) {
         ${avatar}
         <div class="vote-cand-id">
           <div class="vote-cand-name">${esc(label)}${top ? `<span class="vote-top-badge">${esc(t('vote.results.top'))}</span>` : ''}</div>
-          ${r.pitch ? `<div class="vote-cand-pitch">${esc(r.pitch)}</div>` : ''}
+          ${r.pitch ? `<div class="vote-cand-pitch"><span dir="auto">${esc(r.pitch)}</span>${englishLine(r.pitchEn)}</div>` : ''}
         </div>
         <div class="vote-score">
           ${scoreNode}
@@ -241,7 +249,7 @@ function bindSeatTabs(scope) {
 
 // One proposition in the profile: the statement, the voter's stance vs the candidate's,
 // and the candidate's rationale. Colour-coded by how closely the two agree.
-function positionCompareRow(p, voterStance, candPositions) {
+function positionCompareRow(p, voterStance, candPositions, rationalesEn = {}) {
   const c = candPositions[p.id];
   const theirStance = c?.stance;
   const yourLabel = voterStance ? t('app.scale.' + voterStance) : '—';
@@ -258,7 +266,7 @@ function positionCompareRow(p, voterStance, candPositions) {
         <span class="vote-bd-you">${esc(t('vote.you'))}: ${esc(yourLabel)}</span>
         <span class="vote-bd-them">${esc(t('vote.them'))}: ${esc(theirLabel)}</span>
       </div>
-      ${c?.rationale ? `<div class="vote-bd-why">${esc(c.rationale)}</div>` : ''}
+      ${c?.rationale ? `<div class="vote-bd-why"><span dir="auto">${esc(c.rationale)}</span>${englishLine(rationalesEn[p.id])}</div>` : ''}
     </div>`;
 }
 
@@ -289,8 +297,9 @@ function profileView(profile) {
     ? `<span class="vote-profile-match">${esc(t('vote.yourmatch'))} <strong>${matchRow.pct}%</strong></span>` : '';
 
   const voterPos = readStore().positions || {};
+  const english = profile.english || {};
   const posRows = (data.propositions || [])
-    .map(p => positionCompareRow(p, voterPos[p.id], profile.positions || {})).join('');
+    .map(p => positionCompareRow(p, voterPos[p.id], profile.positions || {}, english.rationales)).join('');
 
   const answers = profile.answers || {};
   const answerRows = QUESTION_IDS
@@ -298,7 +307,7 @@ function profileView(profile) {
     .map(id => `
       <div class="vote-ans">
         <div class="vote-ans-q">${esc(t('app.q.' + id + '.q'))}</div>
-        <div class="vote-ans-a">${esc(answers[id])}</div>
+        <div class="vote-ans-a"><span dir="auto">${esc(answers[id])}</span>${englishLine(english.answers?.[id])}</div>
       </div>`).join('');
 
   return `
@@ -311,7 +320,7 @@ function profileView(profile) {
           ${matchChip}
         </div>
       </div>
-      ${profile.pitch ? `<p class="vote-profile-pitch">${esc(profile.pitch)}</p>` : ''}
+      ${profile.pitch ? `<p class="vote-profile-pitch"><span dir="auto">${esc(profile.pitch)}</span>${englishLine(english.pitch)}</p>` : ''}
       <div class="appf-divider"><span>${esc(t('vote.profile.positions'))}</span></div>
       <div class="vote-breakdown">${posRows}</div>
       ${answerRows

@@ -3178,6 +3178,7 @@
   "vote.profile.back": "Back to matches",
   "vote.profile.positions": "Where they stand",
   "vote.profile.answers": "In their own words",
+  "vote.english": "English translation",
   "vote.profile.locked": "Their written answers stay hidden during the candidacy phase and become public when voting opens. For now you can compare where they stand above.",
   "vote.profile.err": "We couldn't load this candidate. Try again in a moment.",
   "vote.empty": "No candidates have submitted yet. Check back once the field is set.",

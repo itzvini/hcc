@@ -35,6 +35,7 @@ const slimeIndex = require('./lib/slime-index');
 const portfolio = require('./lib/portfolio');           // a wallet's holdings, day by day
 const imxArchive = require('./lib/imx-archive');        // pre-migration (StarkEx) Creature sales
 const { computeEligibility, BRACKETS, ELECTION_ID } = require('./lib/eligibility');
+const { englishOf, englishOfAll } = require('./lib/candidate-english');
 const { PROPOSITIONS, PROPOSITION_IDS } = require('./lib/propositions');
 const { POLLS, pollStatus, publicRefs } = require('./lib/polls');
 const annTranslate = require('./lib/announcement-translate'); // posts in the site's other languages
@@ -9327,11 +9328,18 @@ function publicCandidateProfile(c) {
     bracket: c.bracket || null,
     pitch: c.pitch || '',
     positions: c.positions || {},
+    // English versions of anything written in another language, shown under the original.
+    english: {
+      pitch: englishOf(c.pitch),
+      rationales: englishOfAll(Object.fromEntries(
+        Object.entries(c.positions || {}).map(([id, p]) => [id, p?.rationale]))),
+    },
   };
   if (isVotingOpen()) {
     profile.name = c.display_name || '';
     profile.avatar = safeIconUrl(c.avatar);
     profile.answers = c.answers || {};
+    profile.english.answers = englishOfAll(c.answers);
   }
   return profile;
 }
@@ -9390,7 +9398,7 @@ async function handleVoteApi(request, response) {
           .map(c => {
             const m = affinity(voterPos, c.positions);
             // `id` is the opaque handle the client uses to open this candidate's profile.
-            const row = { id: candidateId(c.discord_id), bracket: c.bracket || null, pitch: c.pitch || '', pct: m ? m.pct : null, n: m ? m.n : 0 };
+            const row = { id: candidateId(c.discord_id), bracket: c.bracket || null, pitch: c.pitch || '', pitchEn: englishOf(c.pitch), pct: m ? m.pct : null, n: m ? m.n : 0 };
             // Candidate names (and avatars — equally identifying) are withheld until
             // the voting phase opens — never sent during the anonymous preview.
             if (votingOpen) {
@@ -9470,6 +9478,7 @@ async function handleBallotApi(request, response) {
         candidates: cands.map(c => ({
           id: candidateId(c.discord_id),
           pitch: c.pitch || '',
+          pitchEn: englishOf(c.pitch),
           // Names + avatars are public from the moment voting opens, results included.
           ...(votingOpen || resultsOpen ? { name: c.display_name || '', avatar: safeIconUrl(c.avatar) } : {}),
         })),

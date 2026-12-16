@@ -3075,6 +3075,7 @@
   "vote.profile.back": "Eşleşmelere dön",
   "vote.profile.positions": "Pozisyonları",
   "vote.profile.answers": "Kendi sözleriyle",
+  "vote.english": "İngilizce çevirisi",
   "vote.profile.locked": "Yazılı yanıtları adaylık aşamasında gizli kalır ve oylama açıldığında herkese açık olur. Şimdilik yukarıda nerede durduklarını karşılaştırabilirsin.",
   "vote.profile.err": "Bu adayı yükleyemedik. Birazdan tekrar dene.",
   "vote.empty": "Henüz başvuru yapan aday yok. Liste netleştiğinde tekrar bak.",

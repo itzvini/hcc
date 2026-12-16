@@ -43,6 +43,14 @@ function esc(s) {
     ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
+// The English version of a text its candidate wrote in another language, shown under the
+// original. Nothing when there isn't one.
+function englishLine(en) {
+  return en
+    ? `<span class="cand-en"><span class="cand-en-label">${esc(t('vote.english'))}</span><span lang="en">${esc(en)}</span></span>`
+    : '';
+}
+
 // Avatar markup with a graceful fallback. Highrise icon URLs are versioned and start
 // 404ing the moment a member restyles their look, so a stored URL can be live one day
 // and dead the next. `data-initial` carries the letter the error handler below falls
@@ -86,7 +94,7 @@ function candidateOption(r, c) {
       ${face}
       <span class="ballot-opt-body">
         <span class="ballot-opt-name">${esc(c.name || t('vote.anon'))}</span>
-        ${c.pitch ? `<span class="ballot-opt-pitch">${esc(c.pitch)}</span>` : ''}
+        ${c.pitch ? `<span class="ballot-opt-pitch"><span dir="auto">${esc(c.pitch)}</span>${englishLine(c.pitchEn)}</span>` : ''}
       </span>
     </label>`;
 }

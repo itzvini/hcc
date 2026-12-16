@@ -9360,6 +9360,9 @@ a.trade-buy-btn { display: inline-flex; }
 .vote-cand-id { min-width: 0; flex: 1 1 auto; }
 .vote-cand-name { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; font-family: var(--hr-sans); font-weight: 800; font-size: 16px; color: var(--hr-fg-0); }
 .vote-cand-pitch { font-size: 13px; color: var(--hr-fg-2); margin-top: 3px; line-height: 1.4; }
+/* English version under a text its candidate wrote in another language. */
+.cand-en { display: block; margin-top: 8px; padding-left: 10px; border-left: 2px solid var(--hr-line-strong); font-style: normal; white-space: normal; }
+.cand-en-label { display: block; margin-bottom: 2px; font-size: 11px; font-weight: 700; color: var(--hr-fg-2); }
 .vote-score { flex: 0 0 auto; text-align: center; min-width: 64px; }
 .vote-score-n { font-family: var(--hr-sans); font-weight: 900; font-size: 30px; line-height: 1; color: var(--accent); text-shadow: 0 0 20px var(--accent-soft); }
 .vote-score-n::after { content: "%"; font-size: 15px; margin-left: 1px; }

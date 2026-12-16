@@ -3075,6 +3075,7 @@
   "vote.profile.back": "Voltar às combinações",
   "vote.profile.positions": "Onde se posiciona",
   "vote.profile.answers": "Nas próprias palavras",
+  "vote.english": "Tradução para o inglês",
   "vote.profile.locked": "As respostas escritas ficam ocultas durante a fase de candidatura e se tornam públicas quando a votação abre. Por enquanto, você pode comparar as posições acima.",
   "vote.profile.err": "Não conseguimos carregar este candidato. Tente de novo daqui a pouco.",
   "vote.empty": "Nenhum candidato se inscreveu ainda. Volte quando a lista estiver definida.",

@@ -3075,6 +3075,7 @@
   "vote.profile.back": "Volver a las coincidencias",
   "vote.profile.positions": "Qué posturas tiene",
   "vote.profile.answers": "Con sus propias palabras",
+  "vote.english": "Traducción al inglés",
   "vote.profile.locked": "Sus respuestas escritas permanecen ocultas durante la fase de candidatura y se hacen públicas cuando se abre la votación. Por ahora puedes comparar sus posturas arriba.",
   "vote.profile.err": "No pudimos cargar a este candidato. Inténtalo de nuevo en un momento.",
   "vote.empty": "Aún no se ha presentado ningún candidato. Vuelve cuando la lista esté completa.",
