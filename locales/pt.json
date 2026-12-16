@@ -3110,6 +3110,8 @@
   "ballot.receipt": "Comprovante",
   "ballot.receipt.keep": "Guarde este código. É sua prova privada de que seu voto foi contado.",
   "ballot.thanks": "A votação encerrou e seu voto foi contado. Os resultados estão no quadro acima. Estes comprovantes são sua prova.",
+  "ballot.paused.h": "Seu voto está guardado",
+  "ballot.paused.p": "Reabrimos as candidaturas por um dia, então a votação está em pausa até {date}. Seu voto continua valendo, e você poderá usar os votos que restam quando ela voltar.",
   "ballot.verifynote": "Os resultados de cada disputa no quadro publicam a lista completa de códigos de comprovante. Encontre o seu lá para conferir que seu voto foi contado.",
   "ballot.concluded": "Esta disputa terminou. Veja o quadro de resultados.",
   "ballot.noCands": "Ninguém concorreu a esta cadeira. Ela é preenchida pela via das indicações.",

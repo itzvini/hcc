@@ -3110,6 +3110,8 @@
   "ballot.receipt": "Reçu",
   "ballot.receipt.keep": "Gardez ce code. C'est votre preuve privée que votre vote a été compté.",
   "ballot.thanks": "Le vote est clos et votre bulletin a été compté. Les résultats sont sur le tableau ci-dessus. Ces reçus sont votre preuve.",
+  "ballot.paused.h": "Votre vote est enregistré",
+  "ballot.paused.p": "Nous avons rouvert les candidatures pour un jour, le vote est donc en pause jusqu'au {date}. Votre vote compte toujours, et vous pourrez utiliser ceux qu'il vous reste à la reprise.",
   "ballot.verifynote": "Les résultats de chaque scrutin sur le tableau publient la liste complète des codes de reçu. Retrouvez le vôtre pour vérifier que votre vote a été compté.",
   "ballot.concluded": "Ce scrutin est terminé. Consultez le tableau des résultats.",
   "ballot.noCands": "Personne ne s'est présenté à ce siège. Il est pourvu par la voie des nominations.",

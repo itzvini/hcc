@@ -3110,6 +3110,8 @@
   "ballot.receipt": "Quittung",
   "ballot.receipt.keep": "Bewahre diesen Code auf. Er ist dein privater Nachweis, dass deine Stimme gezählt wurde.",
   "ballot.thanks": "Die Abstimmung ist beendet, und dein Stimmzettel wurde gezählt. Die Ergebnisse stehen oben auf dem Board. Diese Quittungen sind dein Nachweis.",
+  "ballot.paused.h": "Deine Stimme ist gespeichert",
+  "ballot.paused.p": "Wir haben die Bewerbungen für einen Tag wieder geöffnet, deshalb pausiert die Abstimmung bis {date}. Deine Stimme zählt weiterhin, und deine übrigen Stimmen kannst du danach nutzen.",
   "ballot.verifynote": "Die Ergebnisse jedes Rennens auf dem Board veröffentlichen die vollständige Liste der Quittungscodes. Finde deinen dort, um zu prüfen, dass deine Stimme gezählt wurde.",
   "ballot.concluded": "Dieses Rennen ist abgeschlossen. Sieh dir das Ergebnis-Board an.",
   "ballot.noCands": "Niemand ist für diesen Sitz angetreten. Er wird über die ernannten Sitze besetzt.",

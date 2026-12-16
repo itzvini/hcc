@@ -3110,6 +3110,8 @@
   "ballot.receipt": "Comprobante",
   "ballot.receipt.keep": "Guarda este código. Es tu prueba privada de que tu voto se contó.",
   "ballot.thanks": "La votación cerró y tu papeleta se contó. Los resultados están en el tablero de arriba. Estos comprobantes son tu prueba.",
+  "ballot.paused.h": "Tu voto está guardado",
+  "ballot.paused.p": "Reabrimos las candidaturas por un día, así que la votación está en pausa hasta el {date}. Tu voto sigue contando, y podrás usar los votos que te quedan cuando se reanude.",
   "ballot.verifynote": "Los resultados de cada contienda en el tablero publican la lista completa de códigos de comprobante. Busca el tuyo ahí para verificar que tu voto se contó.",
   "ballot.concluded": "Esta contienda terminó. Mira el tablero de resultados.",
   "ballot.noCands": "Nadie se postuló a este asiento. Se cubre por la vía de los designados.",

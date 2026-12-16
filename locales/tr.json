@@ -3110,6 +3110,8 @@
   "ballot.receipt": "Makbuz",
   "ballot.receipt.keep": "Bu kodu sakla. Oyunun sayıldığının özel kanıtıdır.",
   "ballot.thanks": "Oylama kapandı ve oy pusulan sayıldı. Sonuçlar yukarıdaki panoda. Bu makbuzlar senin kanıtın.",
+  "ballot.paused.h": "Oyun kayıtlı",
+  "ballot.paused.p": "Başvuruları bir günlüğüne yeniden açtık, bu yüzden oylama {date} tarihine kadar durduruldu. Oyun geçerliliğini koruyor; kalan oylarını oylama yeniden başlayınca kullanabilirsin.",
   "ballot.verifynote": "Panodaki her yarışın sonuçları makbuz kodlarının tam listesini yayınlar. Oyunun sayıldığını doğrulamak için kendininkini orada bul.",
   "ballot.concluded": "Bu yarış sona erdi. Sonuç panosuna bak.",
   "ballot.noCands": "Bu koltuk için kimse aday olmadı. Atama yoluyla dolduruluyor.",

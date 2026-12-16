@@ -3213,6 +3213,8 @@
   "ballot.receipt": "Receipt",
   "ballot.receipt.keep": "Keep this code. It's your private proof that your vote was counted.",
   "ballot.thanks": "Voting has closed and your ballot was counted. Results are on the board above. These receipts are your proof.",
+  "ballot.paused.h": "Your vote is saved",
+  "ballot.paused.p": "We reopened applications for a day, so voting is on pause until {date}. Your vote still counts, and you can use any votes you have left once it reopens.",
   "ballot.verifynote": "Each race's results on the board publish the full list of receipt codes. Find yours there to verify your vote was counted.",
   "ballot.concluded": "This race has concluded. See the results board.",
   "ballot.noCands": "Nobody ran for this seat. It's filled from the appointed track.",

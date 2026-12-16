@@ -1440,13 +1440,13 @@ Election 2:
 
 | Phase | Opens (UTC) | Closes (UTC) |
 | --- | --- | --- |
-| Applications | 10 Dec 2026 17:00 | 16 Dec 2026 04:59:59 |
-| Voting | 16 Dec 2026 17:00 | 20 Dec 2026 04:59:59 |
+| Applications | 10 Dec 2026 17:00 | 17 Dec 2026 04:59:59 |
+| Voting | 17 Dec 2026 17:00 | 21 Dec 2026 04:59:59 |
 | Results | the moment voting closes | stays out |
 | Term two | 4 Jan 2027 | |
 
 The voter snapshot is taken the moment applications open. Between the two windows
-(16 Dec 05:00 to 17:00) nothing is open and submitted applications can still be edited.
+(17 Dec 05:00 to 17:00) nothing is open and submitted applications can still be edited.
 
 Running an election:
 

@@ -8591,12 +8591,18 @@ const electionEnv = name => (ELECTION_ENV_FOR === ELECTION_ID ? process.env[name
 // Windows are half-open: a phase is live from its opening instant up to, not including,
 // its close. Results publish the moment voting closes, and the frozen electorate (the
 // voter snapshot) is taken the moment applications open.
+//
+// Election 2 moved by one day on its first voting day: applications had first closed on
+// 16 Dec at 04:59 UTC and voting had opened that day at 17:00. Holders said they'd missed
+// the opening, so applications reopened and voting paused until the 17th. Votes cast
+// before the pause stand. applicationsOpens must not move: the voter snapshot and the
+// 3-month holding window are both anchored to it.
 const ELECTION_SCHEDULES = {
   2: {
     applicationsOpens: '2026-12-10T17:00:00Z',
-    applicationsCloses: '2026-12-16T04:59:59Z', // published as "to Dec 16, 04:59 UTC"
-    votingOpens: '2026-12-16T17:00:00Z',
-    votingCloses: '2026-12-20T04:59:59Z',       // published as "to Dec 20, 04:59 UTC"
+    applicationsCloses: '2026-12-17T04:59:59Z',
+    votingOpens: '2026-12-17T17:00:00Z',
+    votingCloses: '2026-12-21T04:59:59Z',
     termStarts: '2027-01-04T00:00:00Z',
   },
 };
@@ -9495,6 +9501,7 @@ async function handleBallotApi(request, response) {
         ? { active: true, ready: snapshotReady, in: inSnapshot, capturedAt: voterSnapshotInfo?.capturedAt || null }
         : { active: false },
       holding: holding ? { ok: holdingVerdict(holding) !== 'fail' } : null,
+      votingOpens: publicSchedule().votingOpens,
       races,
     });
     return;

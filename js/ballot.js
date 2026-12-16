@@ -1,4 +1,4 @@
-import { t } from './i18n.js';
+import { t, getCurrentLang } from './i18n.js';
 import { skBallot } from './skeletons.js';
 
 // The OFFICIAL ballot — distinct from the advisory matcher in vote.js, which casts
@@ -215,12 +215,16 @@ function raceCard(r, i) {
 
 // After voting closes: a compact receipts card (only if this voter cast anything).
 // One row per pick — a Member voter who used both votes sees both receipts.
-function receiptsView(d) {
-  const rows = d.races.flatMap(r => (r.picks || []).map(p => `
+function receiptRows(d) {
+  return d.races.flatMap(r => (r.picks || []).map(p => `
     <div class="ballot-receipt-row">
       <span class="apply-tier" data-tier="${esc(r.bracket)}">${esc(t(TIER_KEY[r.bracket]))}</span>
       <code class="ballot-receipt">${esc(p.receipt)}</code>
     </div>`)).join('');
+}
+
+function receiptsView(d) {
+  const rows = receiptRows(d);
   if (!rows) return '';
   return `
     <div class="ballot-wrap is-closed" data-reveal>
@@ -230,6 +234,22 @@ function receiptsView(d) {
       <p class="ballot-intro">${esc(t('ballot.thanks'))}</p>
       <div class="ballot-receipts">${rows}</div>
       <p class="ballot-receipt-keep">${esc(t('ballot.verifynote'))}</p>
+    </div>`;
+}
+
+// Voting paused before it reopens (applications reopened in election 2): someone who has
+// already voted sees that their vote is safe and when they can use the rest.
+function pausedView(d) {
+  const rows = receiptRows(d);
+  if (!rows) return '';
+  const opens = new Date(d.votingOpens).toLocaleString(getCurrentLang(), { day: 'numeric', month: 'long', hour: 'numeric', minute: '2-digit' });
+  return `
+    <div class="ballot-wrap is-closed" data-reveal>
+      <div class="apply-aurora" aria-hidden="true"></div>
+      <span class="apply-pill">${esc(t('ballot.eyebrow'))}</span>
+      <h3 class="ballot-h">${esc(t('ballot.paused.h'))}</h3>
+      <p class="ballot-intro">${esc(t('ballot.paused.p').replace('{date}', opens))}</p>
+      <div class="ballot-receipts">${rows}</div>
     </div>`;
 }
 
@@ -400,7 +420,9 @@ function render() {
     return;
   }
   // Voting closed: receipts if they voted (results live on the public board), else nothing.
-  el.innerHTML = data.resultsOpen ? receiptsView(data) : '';
+  // Not open yet but they hold a vote already → voting is paused.
+  const paused = !data.resultsOpen && Date.parse(data.votingOpens || '') > Date.now();
+  el.innerHTML = data.resultsOpen ? receiptsView(data) : paused ? pausedView(data) : '';
 }
 
 export async function loadBallot(showSpinner = true) {
