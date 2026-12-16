@@ -8728,8 +8728,8 @@ function ballotSeats(bracket) {
 }
 // How many votes one voter casts in a race. A confirmation ballot ("seat them" vs
 // "reopen") is always one vote, or a voter could back both sides. A runoff gives one
-// vote per vacated seat. Otherwise the race's own rule: June's Member race gave a vote
-// per seat; from election 2 the one open race gives one vote for its 4 seats.
+// vote per vacated seat. Otherwise the race's own rule (`picks` in lib/eligibility.js):
+// a vote per seat, in June's Member race and in election 2's open race alike.
 function ballotPicks(bracket, mode) {
   if (mode === 'confirmation') return 1;
   if (runoffActive(bracket)) return RUNOFF.seats;

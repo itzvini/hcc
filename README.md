@@ -1322,8 +1322,8 @@ fills and how many votes each voter gets:
 
 - **Election 1 (June 2026):** three brackets. 1–4 assets → 2 seats (two votes), 5–14 →
   1 seat, 15+ → 1 seat. Brackets gated running, not voting.
-- **Election 2 (December 2026) on:** one race, `open`, for every holder. 4 seats, one
-  vote each, the 4 most voted win; a tie for the last seat goes to the earlier
+- **Election 2 (December 2026) on:** one race, `open`, for every holder. 4 seats, up to
+  4 votes each (one per candidate), the 4 most voted win; a tie for the last seat goes to the earlier
   application. A confirmation ballot (4 or fewer candidates) is always one vote.
 
 That's 4 elected seats; 3 more are appointed for continuity. The bans, suspensions and
@@ -1367,8 +1367,8 @@ their own ballot if cast); `POST /api/ballot { bracket, choice }` casts a vote. 
 published rules, enforced in code:
 
 - **One vote per seat** — a race elects `seats` seats and each voter gets that many
-  votes in it (the Member race elects 2, so members pick two candidates; single-seat
-  and confirmation races give one). The top `seats` candidates win. Never weighted by
+  votes in it (June's Member race: 2; the open race: 4; single-seat and confirmation
+  races: 1). Using fewer is fine. The top `seats` candidates win. Never weighted by
   holdings. Picks are cast one at a time and a candidate can't be picked twice.
 - **Each pick is final once cast** — ballot storage is insert-only, one row per pick
   ([lib/db.js](lib/db.js)); the per-race cap and de-dupe are enforced under an advisory

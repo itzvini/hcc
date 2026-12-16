@@ -164,8 +164,8 @@ function castControls(r) {
 function raceCard(r, i) {
   const picks = r.picks || [];
   const remaining = r.picksRemaining || 0;
-  // More than one vote in this race (June's Member race). Election 2's open race elects
-  // 4 seats but gives each voter one vote, so it reads like a single-seat race.
+  // More than one vote in this race: the ballot comes back after each one, until the
+  // voter has used them all.
   const multi = (r.maxPicks ?? r.seats) > 1;
   const fresh = !!justCast[r.bracket];
 
