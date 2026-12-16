@@ -410,13 +410,29 @@ function computeConcentration(countMap) {
   };
 }
 
+// Creature count per wallet. The explorer's /holders feed comes first, but since December
+// 2026 it has answered servers with a Cloudflare challenge (403), which left /api/holders
+// down and the election's voter snapshot untaken. When it fails, count Immutable's own
+// /owners feed instead: the same wallets, one row per token.
+async function fetchCreatureCounts(onPage) {
+  try {
+    return await fetchHolderCounts(CREATURE_HOLDERS_URL, onPage);
+  } catch (err) {
+    console.warn('Creature holders: explorer failed, counting Immutable owners instead:', err.message);
+  }
+  const counts = new Map();
+  for (const owner of (await fetchCreatureOwners()).values()) counts.set(owner, (counts.get(owner) || 0) + 1);
+  if (!counts.size) throw new Error('Immutable owners feed came back empty');
+  return counts;
+}
+
 async function computeHolderStats() {
   fetchProgress.phase = 'fetching';
   fetchProgress.creaturePages = 0;
   fetchProgress.landPages = 0;
 
   const [creatureCounts, landCounts, estate] = await Promise.all([
-    fetchHolderCounts(CREATURE_HOLDERS_URL, () => fetchProgress.creaturePages++),
+    fetchCreatureCounts(() => fetchProgress.creaturePages++),
     fetchHolderCounts(LAND_HOLDERS_URL,     () => fetchProgress.landPages++),
     // Non-fatal: a failed estate lookup just leaves estate-locked LAND uncredited
     // (and the phantom contract holding removed below), rather than failing the snapshot.
@@ -8816,12 +8832,16 @@ async function ensureVoterSnapshot() {
         console.log(`[snapshot] '${VOTER_SNAPSHOT}' captured: ${rows.length} holder wallets.`);
         return;
       }
+      // No holder data yet. Ask for it: a failed fetch at boot is otherwise only retried
+      // when someone opens the holders page. Calls share one fetch while it runs.
+      getHolderStats().catch(() => {});
     } catch (err) {
       console.error('[snapshot] capture attempt failed:', err.message);
     }
     await new Promise(r => setTimeout(r, 15000)); // holder data / DB not ready yet — retry
   }
   console.error(`[snapshot] '${VOTER_SNAPSHOT}' could NOT be captured — ballots stay blocked (fail-closed).`);
+  db.recordEvent({ event: 'snapshot.failed', ok: false, detail: { label: VOTER_SNAPSHOT } });
 }
 
 // Take the snapshot at its scheduled moment. A timer can't wait more than ~24.8 days, so
