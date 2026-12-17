@@ -8602,9 +8602,10 @@ const electionEnv = name => (ELECTION_ENV_FOR === ELECTION_ID ? process.env[name
 //
 // Election 2 moved by one day on its first voting day: applications had first closed on
 // 16 Dec at 04:59 UTC and voting had opened that day at 17:00. Holders said they'd missed
-// the opening, so applications reopened and voting paused until the 17th. Votes cast
-// before the pause stand. applicationsOpens must not move: the voter snapshot and the
-// 3-month holding window are both anchored to it.
+// the opening, so applications reopened and voting paused until the 17th. The 29 votes
+// cast before the pause were reset at 16:54 UTC on the 17th (copied to the table
+// ballots_reset_20261217), so everyone votes on the final field. applicationsOpens must
+// not move: the voter snapshot and the 3-month holding window are both anchored to it.
 const ELECTION_SCHEDULES = {
   2: {
     applicationsOpens: '2026-12-10T17:00:00Z',
