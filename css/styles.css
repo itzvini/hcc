@@ -8912,6 +8912,81 @@ a.trade-buy-btn { display: inline-flex; }
   box-shadow: 0 0 10px var(--accent-soft);
 }
 .ballot-opt:focus-within { outline: 2px solid color-mix(in srgb, var(--accent) 70%, transparent); outline-offset: 2px; }
+/* Several votes in one race: square ticks, cast together */
+.ballot-opt.is-multi .ballot-opt-dot { border-radius: 6px; display: grid; place-items: center; }
+.ballot-opt.is-multi.is-checked .ballot-opt-dot { background: var(--accent); }
+.ballot-opt.is-multi.is-checked .ballot-opt-dot::after {
+  content: ''; width: 5px; height: 9px; margin-top: -2px;
+  border: solid var(--hr-bg-0); border-width: 0 2px 2px 0; transform: rotate(45deg);
+}
+.ballot-opt.is-blocked { opacity: .45; cursor: not-allowed; }
+.ballot-opt.is-blocked:hover { transform: none; border-color: var(--hr-line); }
+.ballot-chosen {
+  display: block; margin: 14px 0 -4px; font-size: 12.5px; font-weight: 700;
+  color: var(--hr-fg-2); font-variant-numeric: tabular-nums;
+}
+
+/* A redrawn race (after a save) keeps still instead of replaying its entrance */
+.ballot-race.is-settled { animation: none; opacity: 1; transform: none; }
+
+/* Candidate card: tick box | face + name + pitch (opens details) — details below */
+.ballot-opt.ballot-cand { display: block; padding: 0; cursor: default; scroll-margin-top: 84px; }
+.ballot-opt.ballot-cand:hover { transform: none; }
+.ballot-opt.ballot-cand:focus-within { outline: none; }
+.ballot-cand-row { display: flex; align-items: stretch; }
+.ballot-cand-pick { position: relative; flex: 0 0 auto; display: flex; padding: 14px 6px 14px 14px; cursor: pointer; }
+.ballot-cand.is-blocked .ballot-cand-pick { cursor: not-allowed; }
+.ballot-cand-pick:focus-within .ballot-opt-dot { outline: 2px solid color-mix(in srgb, var(--accent) 70%, transparent); outline-offset: 3px; }
+.ballot-cand-main {
+  flex: 1 1 auto; min-width: 0; display: flex; align-items: flex-start; gap: 12px;
+  padding: 13px 14px 13px 6px; margin: 0; background: none; border: 0; border-radius: inherit;
+  color: inherit; font: inherit; text-align: left; cursor: pointer;
+}
+.ballot-cand-main:focus-visible { outline: 2px solid color-mix(in srgb, var(--accent) 70%, transparent); outline-offset: -2px; }
+.ballot-cand-main .ballot-opt-body { flex: 1 1 auto; }
+.ballot-cand-more {
+  flex: 0 0 auto; align-self: center; display: inline-flex; align-items: center; gap: 7px;
+  font-family: var(--hr-sans); font-size: 12px; font-weight: 800; color: var(--accent); white-space: nowrap;
+}
+.ballot-cand-more i {
+  width: 7px; height: 7px; border: solid currentColor; border-width: 0 2px 2px 0;
+  transform: translateY(-2px) rotate(45deg); transition: transform .25s cubic-bezier(.2,.7,.2,1);
+}
+.ballot-cand.is-open .ballot-cand-more i { transform: translateY(2px) rotate(-135deg); }
+.ballot-cand.is-open { border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
+
+.ballot-cand-detail[hidden] { display: none; }
+.ballot-cand-detail-in {
+  margin: 0 14px; padding: 2px 0 16px; border-top: 1px solid var(--hr-line);
+  animation: ballot-detail-in .34s cubic-bezier(.2,.7,.2,1);
+}
+@keyframes ballot-detail-in { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: none; } }
+.ballot-cand-detail-in .appf-divider { margin: 18px 0 12px; }
+.ballot-cand-note { margin: 16px 0 4px; font-size: 13px; color: var(--hr-fg-2); }
+
+.ballot-pos-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+.ballot-pos { display: grid; grid-template-columns: 1fr auto; gap: 5px 12px; align-items: start; }
+.ballot-pos-q { font-size: 13px; line-height: 1.45; color: var(--hr-fg-1); }
+.ballot-pos-a {
+  font-family: var(--hr-sans); font-size: 11.5px; font-weight: 800; white-space: nowrap;
+  padding: 3px 10px; border-radius: 999px; background: rgba(255,255,255,.07); color: var(--hr-fg-1);
+}
+.ballot-pos-a[data-tone="yes"] { background: var(--hr-primary-25); color: var(--hr-primary); }
+.ballot-pos-a[data-tone="no"]  { background: var(--hr-secondary-25); color: var(--hr-fg-0); }
+.ballot-pos-why { grid-column: 1 / -1; font-size: 12.5px; line-height: 1.5; color: var(--hr-fg-2); }
+
+.ballot-cand-foot { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 14px; margin-top: 18px; }
+.ballot-cand-full { font-size: 12.5px; color: var(--hr-fg-2); }
+
+@media (max-width: 520px) {
+  .ballot-cand-more-l { display: none; }   /* the arrow alone on phones */
+  .ballot-pos { grid-template-columns: 1fr; }
+  .ballot-pos-a { justify-self: start; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ballot-cand-detail-in { animation: none; }
+  .ballot-cand-more i { transition: none; }
+}
 .ballot-opt-avatar {
   flex: 0 0 auto; width: 34px; height: 34px; border-radius: 50%; overflow: hidden;
   display: grid; place-items: center;

@@ -8751,6 +8751,11 @@ function ballotPicks(bracket, mode) {
   const b = BRACKETS.find(x => x.id === bracket);
   return b ? (b.picks ?? b.seats) : 0;
 }
+// From election 2 (decided on its voting day, 17 Dec 2026) a voter can change their picks
+// until voting closes: what counts is what's ticked at the close. June's votes were final
+// once cast. A changed pick gets a new receipt; a dropped pick's receipt stops counting.
+const BALLOTS_CHANGEABLE_FROM_ELECTION = 2;
+const BALLOTS_CHANGEABLE = ELECTION_ID >= BALLOTS_CHANGEABLE_FROM_ELECTION;
 // A bracket's race is concluded (its ballot read-only) when a later round is live and
 // this bracket isn't the one being re-voted: during a runoff only the runoff bracket
 // accepts votes; otherwise it's the reopen path (VOTE_ROUND bumped past round 1).
@@ -9510,6 +9515,8 @@ async function handleBallotApi(request, response) {
     sendJson(response, 200, {
       votingOpen,
       resultsOpen,
+      // Picks can be changed until voting closes (send `replace: true`).
+      changeable: BALLOTS_CHANGEABLE,
       round: VOTE_ROUND,
       snapshot: snapshotActive
         ? { active: true, ready: snapshotReady, in: inSnapshot, capturedAt: voterSnapshotInfo?.capturedAt || null }
@@ -9566,45 +9573,84 @@ async function handleBallotApi(request, response) {
     const mode = raceMode(cands.length, seats);
     if (!mode) { sendJson(response, 400, { error: 'This race has no candidates.' }); return; }
 
-    // Resolve the client choice into the stored value, validating it against the mode.
-    const rawChoice = String(body.choice || '');
-    let choice = null;
-    if (mode === 'confirmation') {
-      if (rawChoice === 'seat') choice = SEAT_TOKEN;
-      else if (rawChoice === 'reopen') choice = REOPEN_TOKEN;
-    } else {
-      choice = cands.find(c => candidateId(c.discord_id) === rawChoice)?.discord_id || null;
-    }
-    if (!choice) { sendJson(response, 400, { error: 'That choice isn\'t on this ballot.' }); return; }
-
-    const receipt = crypto.randomBytes(5).toString('hex').toUpperCase();
-    // A voter may cast up to `maxPicks` distinct picks in this race: one in election 2's
-    // open race and in any confirmation ballot; June's Member race allowed two.
+    // A voter may cast up to `maxPicks` distinct picks in this race: 4 in election 2's
+    // open race, one in any confirmation ballot; June's Member race allowed two.
     const maxPicks = ballotPicks(bracket, mode);
-    const { row: saved, reason, count } = await db.castBallot({
+
+    // Resolve the client's choices into stored values, validating each against the mode.
+    // `choices` (several at once, the current ballot) or `choice` (one, older clients).
+    // `replace: true` sets the voter's whole set of picks in this race (empty = no vote),
+    // where votes can still change; without it, picks are added to what they already hold.
+    const replace = BALLOTS_CHANGEABLE && body.replace === true;
+    const rawChoices = (Array.isArray(body.choices) ? body.choices : [body.choice]).map(c => String(c || ''));
+    if ((!rawChoices.length && !replace) || rawChoices.length > maxPicks || (mode === 'confirmation' && rawChoices.length > 1)) {
+      sendJson(response, 400, { error: replace
+        ? `Pick up to ${maxPicks} ${maxPicks === 1 ? 'choice' : 'choices'}.`
+        : `Pick between 1 and ${maxPicks} ${maxPicks === 1 ? 'choice' : 'choices'}.` });
+      return;
+    }
+    const resolve = raw => mode === 'confirmation'
+      ? (raw === 'seat' ? SEAT_TOKEN : raw === 'reopen' ? REOPEN_TOKEN : null)
+      : cands.find(c => candidateId(c.discord_id) === raw)?.discord_id || null;
+    const choices = rawChoices.map(resolve);
+    if (choices.some(c => !c)) { sendJson(response, 400, { error: 'That choice isn\'t on this ballot.' }); return; }
+    if (new Set(choices).size !== choices.length) { sendJson(response, 400, { error: 'Each candidate can only get one of your votes.' }); return; }
+
+    const newReceipt = () => crypto.randomBytes(5).toString('hex').toUpperCase();
+    if (replace) {
+      const out = await db.setBallots({
+        election: ELECTION_ID, discordId: session.discord_id, bracket, round: roundFor(bracket),
+        choices, maxPicks, newReceipt,
+      });
+      if (!out.rows) { sendJson(response, 400, { error: `Pick up to ${maxPicks} different candidates.` }); return; }
+      // Audit THAT the ballot changed and by how much — never the choices.
+      if (out.added || out.removed) {
+        db.recordEvent({ event: 'ballot.changed', discordId: session.discord_id, detail: { election: ELECTION_ID, bracket, round: roundFor(bracket), mode, added: out.added, removed: out.removed, total: out.rows.length, maxPicks } });
+      }
+      sendJson(response, 200, {
+        ok: true, bracket,
+        receipts: out.rows.map(r => r.receipt),
+        picks: out.rows.length,
+        picksRemaining: Math.max(0, maxPicks - out.rows.length),
+      });
+      return;
+    }
+
+    const receipts = choices.map(newReceipt);
+    const { rows: saved, reason, held, count } = await db.castBallots({
       election: ELECTION_ID,
       discordId: session.discord_id,
       bracket,
       round: roundFor(bracket),
-      choice,
-      receipt,
+      choices,
+      receipts,
       maxPicks,
     });
     if (!saved) {
       // One vote → any rejection just means "already voted here". More than one → tell
-      // them whether it's a duplicate candidate or they're out of votes.
+      // them whether it's a duplicate candidate or how many votes they have left.
+      const left = Math.max(0, maxPicks - (held || 0));
       const msg = maxPicks <= 1
         ? 'You already voted in this race — votes are final once cast.'
         : reason === 'duplicate'
-          ? 'You already voted for that candidate — pick a different one for your other vote.'
-          : `You've used all ${maxPicks} of your votes in this race.`;
+          ? 'You already voted for one of those candidates. Pick someone else.'
+          : left === 0
+            ? `You've used all ${maxPicks} of your votes in this race.`
+            : `You have ${left} ${left === 1 ? 'vote' : 'votes'} left in this race. Pick fewer candidates.`;
       sendJson(response, 409, { error: msg });
       return;
     }
 
-    // Audit THAT a pick was cast (turnout traceability) — never the choice.
-    db.recordEvent({ event: 'ballot.cast', discordId: session.discord_id, detail: { election: ELECTION_ID, bracket, round: saved.round, mode, pick: count, seats, maxPicks } });
-    sendJson(response, 200, { ok: true, bracket, receipt: saved.receipt, castAt: saved.cast_at || null, picksRemaining: Math.max(0, maxPicks - count) });
+    // Audit THAT each pick was cast (turnout traceability) — never the choice.
+    const firstPick = count - saved.length;
+    saved.forEach((row, i) => db.recordEvent({ event: 'ballot.cast', discordId: session.discord_id, detail: { election: ELECTION_ID, bracket, round: row.round, mode, pick: firstPick + i + 1, seats, maxPicks } }));
+    sendJson(response, 200, {
+      ok: true, bracket,
+      receipts: saved.map(r => r.receipt),
+      receipt: saved[0].receipt, // older clients read one receipt
+      castAt: saved[0].cast_at || null,
+      picksRemaining: Math.max(0, maxPicks - count),
+    });
     return;
   }
 

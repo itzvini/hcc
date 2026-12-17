@@ -35,7 +35,8 @@ let mode = 'quiz';        // 'quiz' (questionnaire) | 'results' (matches) | 'pro
 const TIER_KEY = { open: 'apply.tier.open', single: 'apply.tier.member', mid: 'apply.tier.patron', whale: 'apply.tier.icon' };
 // Group matches by race. Election 2 has one ('open'); June's three stay for old data.
 const RACE_ORDER = ['open', 'single', 'mid', 'whale'];
-const QUESTION_IDS = ['theme', 'exclusive', 'gen2', 'welcome', 'role', 'improve', 'gap', 'growth', 'track']; // open-question order (mirrors server)
+// Open-question order (mirrors server). The ballot's candidate details read it from here.
+export const QUESTION_IDS = ['theme', 'exclusive', 'gen2', 'welcome', 'role', 'improve', 'gap', 'growth', 'track'];
 
 function esc(s) {
   return String(s ?? '').replace(/[&<>"']/g, c =>
@@ -496,6 +497,12 @@ export async function loadVote() {
     data = { error: true, status: 0 };
   }
   render();
+}
+
+// The statements' ids in the order the server lists them, once the matcher has loaded
+// (the ballot opens only after it has). Empty before that.
+export function propositionIds() {
+  return (data?.propositions || []).map(p => p.id);
 }
 
 // Re-render with cached setup + ranking after a language switch (keeps saved answers).
