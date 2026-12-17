@@ -8283,11 +8283,19 @@ async function handleAuthApi(request, response, url) {
       });
       response.end();
     } catch (err) {
-      console.error(`OAuth callback failed at stage "${stage}":`, err.message);
-      db.recordEvent({ event: 'auth.callback_error', ok: false, detail: { stage, message: err.message } });
-      // Highrise not answering the wallet check is temporary and not the holder's
-      // fault, so it gets its own message telling them to try again shortly.
-      redirectToApp(request, response, stage === 'fetchHighriseWallet' ? 'highrise' : 'failed');
+      // A Discord 429 says whether Discord blocked our IP (ipBlocked) or only slowed us
+      // down, and for how long. Keep that, so the log tells the two apart.
+      const limited = err.status === 429
+        ? { ipBlocked: err.ipBlocked, retryAfter: err.retryAfter, scope: err.scope, body: err.body }
+        : null;
+      console.error(`OAuth callback failed at stage "${stage}":`, err.message, limited ? JSON.stringify(limited) : '');
+      db.recordEvent({ event: 'auth.callback_error', ok: false, detail: { stage, message: err.message, ...limited } });
+      // Highrise not answering the wallet check, and Discord limiting our server, are
+      // both outside the holder's control, so each gets its own message instead of a
+      // generic "try again" that sends people into a retry loop.
+      const discordLimited = limited && (stage === 'exchangeCode' || stage === 'fetchDiscordUser');
+      redirectToApp(request, response,
+        stage === 'fetchHighriseWallet' ? 'highrise' : discordLimited ? 'discord' : 'failed');
     }
     return;
   }
@@ -9117,6 +9125,11 @@ async function computeElectionResults() {
 // then their record. Ids must match js/application.js and js/vote.js.
 const APPLICATION_QUESTIONS = ['theme', 'exclusive', 'gen2', 'welcome', 'role', 'improve', 'gap', 'growth', 'track'];
 const APP_LIMITS = { displayName: 40, pitch: 240, answer: 1200 };
+// From election 3 on, each open question needs at least this many characters to submit.
+// Term two drew one-word answers ("67", "Care") that told voters nothing. Election 2's
+// candidates keep editing under the rules they applied with, so it starts with the next one.
+const ANSWER_MIN_FROM_ELECTION = 3;
+const APP_ANSWER_MIN = ELECTION_ID >= ANSWER_MIN_FROM_ELECTION ? 200 : 0;
 
 // How the form changed after each election, so a past candidate who starts from their
 // old application only carries over what still means the same thing. The key is the
@@ -10531,6 +10544,8 @@ async function handleApplicationApi(request, response) {
       applicationsOpen: applicationWindowOpenFor(elig.bracket),
       // Whether a submitted application can still be edited — true until voting begins.
       canEdit: applicationEditableFor(elig.bracket),
+      // Fewest characters each open question takes on submit (0 = no minimum).
+      answerMin: APP_ANSWER_MIN,
       bracket: elig.bracket || null,
       ballotName,
       avatar: session.profile?.highriseIcon || null,
@@ -10612,9 +10627,17 @@ async function handleApplicationApi(request, response) {
       for (const id of APPLICATION_QUESTIONS) if (!answers[id]) missing.push(id);
       for (const id of PROPOSITION_IDS) if (!positions[id]) missing.push(`pos:${id}`);
       if (body.consent !== true) missing.push('consent');
-      if (missing.length) {
-        db.recordEvent({ event: 'application.submit_rejected', discordId: session.discord_id, ok: false, detail: { missing } });
-        sendJson(response, 422, { error: 'Complete every field and the acknowledgements before submitting.', missing });
+      const short = APP_ANSWER_MIN
+        ? APPLICATION_QUESTIONS.filter(id => answers[id] && answers[id].length < APP_ANSWER_MIN)
+        : [];
+      if (missing.length || short.length) {
+        db.recordEvent({ event: 'application.submit_rejected', discordId: session.discord_id, ok: false, detail: { missing, short } });
+        sendJson(response, 422, {
+          error: missing.length
+            ? 'Complete every field and the acknowledgements before submitting.'
+            : `Each answer needs at least ${APP_ANSWER_MIN} characters.`,
+          missing, short, answerMin: APP_ANSWER_MIN,
+        });
         return;
       }
     }

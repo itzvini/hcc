@@ -54,7 +54,7 @@ const TIER_KEY    = { open: 'apply.tier.open', single: 'apply.tier.member',  mid
 function authError() {
   const code = new URLSearchParams(location.search).get('auth');
   if (!code) return '';
-  const key = { denied: 'apply.err.denied', state: 'apply.err.state', failed: 'apply.err.failed', highrise: 'apply.err.highrise' }[code]
+  const key = { denied: 'apply.err.denied', state: 'apply.err.state', failed: 'apply.err.failed', highrise: 'apply.err.highrise', discord: 'apply.err.discord' }[code]
     || 'apply.err.failed';
   return `<div class="apply-alert" role="alert"><span aria-hidden="true">⚠</span><span>${esc(t(key))}</span></div>`;
 }

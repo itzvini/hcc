@@ -34,10 +34,23 @@ async function postApplication(payload) {
   return { ok: res.ok, status: res.status, data };
 }
 
-function field(id, label, value, { textarea = false, max, ph = '', hint = '' } = {}) {
-  const counter = max ? `<span class="appf-count" data-for="${id}">${(value || '').length}/${max}</span>` : '';
+// An answer under the election's minimum (data.answerMin) shows its counter in alert
+// colour. Counted on the trimmed text, the way the server checks it.
+function isShort(input) {
+  const min = Number(input.dataset.min) || 0;
+  return min > 0 && input.value.trim().length < min;
+}
+
+function paintCount(counter, input) {
+  counter.textContent = `${input.value.length}/${input.maxLength}`;
+  counter.classList.toggle('is-short', isShort(input));
+}
+
+function field(id, label, value, { textarea = false, max, min = 0, ph = '', hint = '' } = {}) {
+  const short = min > 0 && (value || '').trim().length < min;
+  const counter = max ? `<span class="appf-count${short ? ' is-short' : ''}" data-for="${id}">${(value || '').length}/${max}</span>` : '';
   const control = textarea
-    ? `<textarea id="appf-${id}" class="appf-input" rows="4" maxlength="${max}" placeholder="${esc(ph)}">${esc(value || '')}</textarea>`
+    ? `<textarea id="appf-${id}" class="appf-input" rows="4" maxlength="${max}"${min > 0 ? ` data-min="${min}"` : ''} placeholder="${esc(ph)}">${esc(value || '')}</textarea>`
     : `<input id="appf-${id}" class="appf-input" type="text" maxlength="${max}" value="${esc(value || '')}" placeholder="${esc(ph)}" />`;
   return `
     <div class="appf-field" data-field="${id}">
@@ -234,7 +247,7 @@ function setFieldValue(root, id, value) {
   if (!input) return;
   input.value = value;
   const counter = root.querySelector(`.appf-count[data-for="${CSS.escape(id)}"]`);
-  if (counter) counter.textContent = `${input.value.length}/${input.maxLength}`;
+  if (counter) paintCount(counter, input);
 }
 
 function setPosition(root, id, pos) {
@@ -281,9 +294,12 @@ function formView(data) {
   const draftBadge = app.status === 'draft' && app.updatedAt
     ? `<span class="appf-draft-badge">${esc(t('app.draft.badge'))}</span>` : '';
 
+  const answerMin = Number(data.answerMin) || 0;
   const questionFields = QUESTIONS.map(id =>
-    field(id, t(`app.q.${id}.q`), answers[id], { textarea: true, max: LIMITS.answer })
+    field(id, t(`app.q.${id}.q`), answers[id], { textarea: true, max: LIMITS.answer, min: answerMin })
   ).join('');
+  const minNote = answerMin
+    ? `<p class="appf-hint appf-hint-min">${esc(t('app.answer.min').replace('{n}', answerMin))}</p>` : '';
 
   // Acknowledgements were already given at submission, so they start ticked on an edit.
   const consents = CONSENTS.map(id => `
@@ -312,6 +328,7 @@ function formView(data) {
       ${field('pitch', t('app.field.pitch.label'), app.pitch, { textarea: true, max: LIMITS.pitch, ph: t('app.field.pitch.ph') })}
 
       <div class="appf-divider"><span>${esc(t('app.questions.title'))}</span></div>
+      ${minNote}
       ${questionFields}
 
       ${positionsSection(data)}
@@ -403,7 +420,7 @@ export async function openApplication(container, onBack) {
     container.querySelectorAll('.appf-input[maxlength]').forEach(input => {
       const id = input.id.replace('appf-', '');
       const counter = container.querySelector(`.appf-count[data-for="${id}"]`);
-      if (counter) input.addEventListener('input', () => { counter.textContent = `${input.value.length}/${input.maxLength}`; });
+      if (counter) input.addEventListener('input', () => paintCount(counter, input));
     });
 
     // Start from an earlier application (see reuseCard). Fills empty fields only.
@@ -479,6 +496,18 @@ export async function openApplication(container, onBack) {
       if (status === 'submitted' && !canSave) { showMsg('error', t(isUpdate ? 'app.locked.note' : 'app.closed.note')); return; }
       const payload = { ...collect(), status };
       if (status === 'submitted' && !payload.consent) { showMsg('error', t('app.err.consent')); return; }
+      // Answers under the minimum: say so and take them to the first one. Empty answers
+      // are left to the "complete every field" check.
+      const answerMin = Number(data.answerMin) || 0;
+      if (status === 'submitted' && answerMin) {
+        const firstShort = [...container.querySelectorAll('.application textarea[data-min]')]
+          .find(input => input.value.trim() && isShort(input));
+        if (firstShort) {
+          showMsg('error', t('app.err.short').replace('{n}', answerMin));
+          firstShort.focus();
+          return;
+        }
+      }
       // The button you pressed becomes the spinner (morph); the others just wait.
       const pressedBtn = container.querySelector(status === 'submitted' ? '#app-submit' : '#app-save');
       container.querySelectorAll('button').forEach(b => (b.disabled = true));
@@ -488,7 +517,9 @@ export async function openApplication(container, onBack) {
       container.querySelectorAll('button').forEach(b => (b.disabled = false));
       if (!ok) {
         mo?.busy(pressedBtn, false, { result: 'fail' });
-        showMsg('error', code === 422 ? t('app.err.required') : (res.error || t('app.err.generic')));
+        const tooShort = code === 422 && !res.missing?.length && res.short?.length;
+        showMsg('error', tooShort ? t('app.err.short').replace('{n}', res.answerMin || data.answerMin)
+          : code === 422 ? t('app.err.required') : (res.error || t('app.err.generic')));
         return;
       }
       data.application = res.application;

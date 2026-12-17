@@ -9462,6 +9462,8 @@ a.trade-buy-btn { display: inline-flex; }
   margin-bottom: 8px;
 }
 .appf-count { font-size: 12px; color: var(--hr-fg-3); font-variant-numeric: tabular-nums; flex: 0 0 auto; }
+/* Under the election's minimum (data-min on the textarea). Colour only, no motion. */
+.appf-count.is-short { color: var(--hr-alert); }
 .appf-input {
   width: 100%; font-family: var(--hr-body); font-size: 15px; color: var(--hr-fg-0);
   background: rgba(0,0,0,.30); border: 1px solid var(--hr-line);
@@ -9497,6 +9499,7 @@ textarea.appf-input { resize: vertical; min-height: 92px; line-height: 1.5; }
 .app-cand-label { font-family: var(--hr-sans); font-weight: 700; font-size: 11px; letter-spacing: var(--hr-tracking-caps); text-transform: uppercase; color: var(--hr-fg-3); }
 .app-cand-name { font-family: var(--hr-sans); font-weight: 900; font-size: 20px; color: var(--hr-fg-0); margin-top: 2px; }
 .appf-hint-name { margin-bottom: 20px; }
+.appf-hint-min { margin: 0 0 14px; }
 
 .appf-divider {
   display: flex; align-items: center; gap: 14px; margin: 26px 0 18px;
