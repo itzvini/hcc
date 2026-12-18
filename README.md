@@ -1337,8 +1337,24 @@ start, 3 months before the snapshot. The count must stay at 1 or more the whole 
 It runs on a first application submit and when a wallet in the snapshot opens or casts a
 ballot; a pass or fail is cached for the election. A feed that's down gets a 503 and a
 retry; history that doesn't add up is let through and logged as `holding.unverified` in
-`audit_log` for a check by hand. Holders who moved NFTs between their own wallets open a
-ticket.
+`audit_log` for a check by hand.
+
+Two things that look like gaps aren't:
+- **A loan that came back.** An NFT that leaves by plain transfer and returns from the same
+  wallet within 31 days never left. It counts for its owner and not for the borrower.
+  Sales never pair.
+- **An earlier wallet.** A holder who moved everything to a new wallet keeps the old one's
+  time if: the move was by plain transfer, at least 30 days before the window closed; the
+  old wallet sent everything it had to the new one and holds nothing now; and the old
+  wallet isn't in the snapshot, so it can't vote itself. Up to 3 wallets back. A pass that
+  used one writes `holding.earlier_wallet` (with the wallets) when it votes or applies.
+
+Anything else between a holder's own wallets is a ticket. If the chain shows the NFTs held
+without a break, add the wallet the holder votes from to `HOLDING_CLEARED` on Railway:
+`<election>:<wallet>`, comma-separated (`2:0xabc…,2:0xdef…`). It passes the rule for that
+election only, and each cast or submission from it writes a `holding.cleared` audit row. The
+startup log counts the cleared wallets and any entry it couldn't read. Keep the list in
+Railway, never in the repo.
 
 **Self-nomination.** `POST /api/application` saves a candidate's draft and submission
 (short pitch, questionnaire answers, and a stance per VAA position). The candidate sets

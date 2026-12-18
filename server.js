@@ -4735,6 +4735,9 @@ const portfolioCache = new Map();             // address -> { at, data }
  * that contradicted the holdings.
  */
 function creatureMovesOf(addr, acts) {
+  // A marketplace sale's NFT leg is a transfer row on the sale's transaction hash.
+  const saleTxs = new Set(acts.filter(a => a.type === 'sale')
+    .map(a => a.blockchain_metadata?.transaction_hash).filter(Boolean));
   const moves = [];
   for (const a of acts) {
     if (a.type !== 'transfer') continue;
@@ -4744,9 +4747,27 @@ function creatureMovesOf(addr, acts) {
     const to = String(d.to || '').toLowerCase(), from = String(d.from || '').toLowerCase();
     if (to === from) continue;
     const dir = to === addr ? 'in' : from === addr ? 'out' : null;
-    if (dir) moves.push({ ts, tokenId: String(d.asset.token_id), dir });
+    if (!dir) continue;
+    const tokenId = String(d.asset.token_id);
+    moves.push({
+      ts, tokenId, dir,
+      kind: 'creature', token: `creature:${tokenId}`,
+      peer: (dir === 'in' ? from : to) || null,     // the other wallet
+      sale: saleTxs.has(a.blockchain_metadata?.transaction_hash),
+    });
   }
   return moves;
+}
+
+// The same for LAND, from lib/land-market.js walletEventsFull() entries.
+function landMovesOf(entries) {
+  return (entries || [])
+    .map(e => ({
+      ts: Date.parse(e.at) || 0, tokenId: String(e.tokenId), dir: LAND_MOVE_DIR[e.kind] || null,
+      kind: 'land', token: `land:${e.tokenId}`,
+      peer: e.with || null, sale: e.kind === 'bought' || e.kind === 'sold',
+    }))
+    .filter(m => m.ts && m.dir);
 }
 
 const LAND_MOVE_DIR = { bought: 'in', received: 'in', minted: 'in', sold: 'out', sent: 'out' };
@@ -8875,12 +8896,13 @@ function scheduleVoterSnapshot() {
 }
 scheduleVoterSnapshot();
 
-// --- The holding rule: 3 months without a break, per wallet ---
+// --- The holding rule: 3 months without a break ---
 // Voters and candidates need at least 1 HCC NFT held, with no gap, for the 3 months
-// before applications open (the snapshot moment), in the wallet linked to their Highrise
-// account. The snapshot alone only proves the wallet held at its end. This walks the
-// wallet's own history back from today (lib/holding-test.js): Creature moves from the
-// zkEVM activity feed, LAND moves from OpenSea, both counted as one total.
+// before applications open (the snapshot moment). The snapshot alone only proves the
+// wallet held at its end. This walks the history back from today (lib/holding-test.js):
+// Creature moves from the zkEVM activity feed, LAND moves from OpenSea, both counted as
+// one total. Loans that came back aren't gaps, and a holder who emptied an earlier wallet
+// into this one keeps that wallet's time (conditions in lib/holding-test.js).
 // It runs once per wallet, when the wallet first opens the ballot or submits an
 // application; a pass or fail is kept for the election, since the window's history
 // can't change once it has closed.
@@ -8891,9 +8913,20 @@ const HOLDING_WINDOW = ELECTION_SCHEDULE.snapshotAt
 const HOLDING_RETRY_MS = 5 * 60 * 1000;   // an unreadable history is tried again after this
 const holdingCache = new Map();          // wallet -> { result, at }
 
+// Wallets cleared by hand after a ticket, for what the chain can't settle (an old wallet
+// that still holds something, a move too close to the snapshot). The list lives in the
+// HOLDING_CLEARED env var on Railway, never in the repo: the repo is public, and a wallet
+// written here would tie it to a voter. Format in lib/holding-test.js.
+const HOLDING_CLEARED = holdingTest.clearedWallets(process.env.HOLDING_CLEARED, ELECTION_ID);
+if (HOLDING_CLEARED.wallets.size || HOLDING_CLEARED.ignored) {
+  console.log(`[holding] ${HOLDING_CLEARED.wallets.size} wallet(s) cleared by hand for election ${ELECTION_ID}`
+    + (HOLDING_CLEARED.ignored ? `; ${HOLDING_CLEARED.ignored} HOLDING_CLEARED entr${HOLDING_CLEARED.ignored === 1 ? 'y' : 'ies'} not read (want <election>:<0x wallet>)` : ''));
+}
+
 async function checkHoldingRule(wallet) {
   const addr = String(wallet || '').toLowerCase();
   if (!HOLDING_WINDOW) return { status: 'pass', reason: 'no_window' };
+  if (HOLDING_CLEARED.wallets.has(addr)) return { status: 'pass', reason: 'cleared' };
   // Dev-login placeholders aren't real addresses; only a local test server sees them.
   if (!HEX_ADDRESS.test(addr)) {
     return devLogin ? { status: 'pass', reason: 'dev_wallet' } : { status: 'unknown', reason: 'bad_wallet' };
@@ -8902,6 +8935,22 @@ async function checkHoldingRule(wallet) {
   if (hit && (hit.result.status !== 'unknown' || Date.now() - hit.at < HOLDING_RETRY_MS)) return hit.result;
 
   const now = Date.now();
+  // A wallet can stand in for an earlier one only if that one can't vote itself. Until
+  // the snapshot exists, no wallet can be ruled out, so none is credited.
+  const inSnapshot = w => (VOTER_SNAPSHOT && voterSnapshotInfo?.wallets
+    ? db.isInVoterSnapshot(VOTER_SNAPSHOT, w)
+    : Promise.resolve(true));
+  const result = await holdingTest.checkHolder({
+    wallet: addr, from: HOLDING_WINDOW.from, to: HOLDING_WINDOW.to, now,
+    history: holdingHistory, inSnapshot,
+  });
+  // A feed that was down is never cached as a verdict: the caller asks for a retry.
+  if (!result.transient && now >= HOLDING_WINDOW.to) holdingCache.set(addr, { result, at: now });
+  return result;
+}
+
+// One wallet's count and moves, as lib/holding-test.js checkHolder() wants them.
+async function holdingHistory(addr) {
   const [holdings, creature, land] = await Promise.all([
     getWalletHoldings(addr),
     fetchCreatureActivities(addr, PORTFOLIO_ACTIVITY_PAGES),
@@ -8909,32 +8958,25 @@ async function checkHoldingRule(wallet) {
       ? landMarket.walletEventsFull(addr).then(r => ({ ...r, failed: false }), () => ({ failed: true }))
       : Promise.resolve({ failed: true }),
   ]);
-  let result;
-  if (!holdings.holdersAvailable || creature.failed) {
-    // A feed was down. Never cached as a verdict: the caller asks for a retry.
-    return { status: 'unknown', reason: 'feed_unavailable', transient: true };
+  if (!holdings.holdersAvailable || creature.failed) return { failed: true };
+  return {
+    creatureCount: holdings.creatureCount,
+    landCount: holdings.landCount,
+    landFailed: land.failed,
+    creatureComplete: !creature.truncated,
+    landComplete: !land.failed && !land.truncated,
+    moves: [...creatureMovesOf(addr, creature.acts), ...(land.failed ? [] : landMovesOf(land.entries))],
+  };
+}
+
+// The audit row for a pass that wasn't plain: a wallet cleared by hand, or one that kept
+// an earlier wallet's time. Earlier wallets are named so a person can check the call.
+function noteHoldingException(discordId, hold, at) {
+  if (hold.reason === 'cleared') {
+    db.recordEvent({ event: 'holding.cleared', discordId, detail: { election: ELECTION_ID, at } });
+  } else if (hold.earlier?.length) {
+    db.recordEvent({ event: 'holding.earlier_wallet', discordId, detail: { election: ELECTION_ID, at, earlier: hold.earlier } });
   }
-  const creatureMoves = creatureMovesOf(addr, creature.acts);
-  const base = { from: HOLDING_WINDOW.from, to: HOLDING_WINDOW.to, now };
-  if (land.failed) {
-    // Without LAND's moves, only a pass on Creatures alone can be trusted.
-    const r = holdingTest.heldThroughout({
-      ...base, countNow: holdings.creatureCount, moves: creatureMoves, complete: !creature.truncated,
-    });
-    result = r.status === 'pass' ? r : { status: 'unknown', reason: 'land_feed_unavailable', transient: true };
-  } else {
-    const landMoves = (land.entries || [])
-      .map(e => ({ ts: Date.parse(e.at) || 0, dir: LAND_MOVE_DIR[e.kind] || null }))
-      .filter(m => m.ts && m.dir);
-    result = holdingTest.heldThroughout({
-      ...base,
-      countNow: holdings.creatureCount + holdings.landCount,
-      moves: [...creatureMoves, ...landMoves],
-      complete: !creature.truncated && !land.truncated,
-    });
-  }
-  if (!result.transient && now >= HOLDING_WINDOW.to) holdingCache.set(addr, { result, at: now });
-  return result;
 }
 
 // What a check means at the door: 'ok', 'fail', or 'retry' (a feed was down). History
@@ -9552,6 +9594,7 @@ async function handleBallotApi(request, response) {
     if (hold.status === 'unknown') {
       db.recordEvent({ event: 'holding.unverified', discordId: session.discord_id, detail: { election: ELECTION_ID, at: 'ballot', reason: hold.reason } });
     }
+    noteHoldingException(session.discord_id, hold, 'ballot');
     // 3 races and final votes — a low cap comfortably covers honest use.
     const wait = rateLimited(`ballot:${session.discord_id}`, 20, 60 * 60 * 1000);
     if (wait) { sendJson(response, 429, { error: 'Too many requests. Try again shortly.' }, { 'Retry-After': String(wait) }); return; }
@@ -10657,6 +10700,7 @@ async function handleApplicationApi(request, response) {
       if (hold.status === 'unknown') {
         db.recordEvent({ event: 'holding.unverified', discordId: session.discord_id, detail: { election: ELECTION_ID, at: 'application', reason: hold.reason } });
       }
+      noteHoldingException(session.discord_id, hold, 'application');
     }
     const displayName = ballotName; // not editable by the candidate
     const pitch = String(body.pitch || '').trim().slice(0, APP_LIMITS.pitch);
