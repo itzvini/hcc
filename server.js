@@ -32,6 +32,7 @@ const LS_LIMITS_TTL_MS = 5 * 60 * 1000;
 const LS_LIMITS_FAIL_MS = 60 * 1000;
 const creatureFallback = require('./lib/creature-fallback'); // Blockscout read-only browse fallback
 const slimeIndex = require('./lib/slime-index');
+const { createChainIndex } = require('./lib/chain-index'); // our own owner list, from Transfer logs
 const portfolio = require('./lib/portfolio');           // a wallet's holdings, day by day
 const imxArchive = require('./lib/imx-archive');        // pre-migration (StarkEx) Creature sales
 const { computeEligibility, BRACKETS, ELECTION_ID } = require('./lib/eligibility');
@@ -51,6 +52,23 @@ const envFlag = v => /^(1|true|yes|on)$/i.test(String(v ?? '').trim());
 const dbReady = db.init()
   .then(() => db.recordEvent({ event: 'system.startup', detail: { election: ELECTION_ID, applicationsOpen: isApplicationsOpen(), usingPostgres: db.usingPostgres } }))
   .catch(err => console.error('DB init failed:', err.message));
+
+// Who owns every Creature, LAND parcel and estate, read from the chains by lib/chain-index.js.
+// Holder counts, estate credits and the rarity close-up read it once it has caught up and
+// checked out against the chain; the explorer feeds are only the fallback before that.
+// CHAIN_INDEX=0 turns it off (a local test server doesn't need a 15-minute chain read).
+const chainIndex = createChainIndex({ db });
+const chainIndexLoaded = /^(0|false|no|off)$/i.test(String(process.env.CHAIN_INDEX ?? '').trim())
+  ? Promise.resolve()
+  : dbReady.then(() => chainIndex.start());
+const chainIndexReady = () => chainIndex.usable('zkevm') && chainIndex.usable('mainnet');
+// On a restart with a saved index, the first pass is a short catch-up: worth a short wait so
+// the first holder snapshot comes from it. On the very first run it is the full read, so
+// don't hang a request on it.
+async function chainIndexWarm(name) {
+  await chainIndexLoaded;
+  if (chainIndex.status()[name]?.syncedAt) await chainIndex.settled(name, 60 * 1000);
+}
 
 // Optional local dev-login helper for testing eligibility screens without a real
 // wallet. The active file (lib/dev-login.js) is gitignored, so it is ABSENT from
@@ -87,6 +105,7 @@ const ANNOUNCEMENTS_GROUP_WINDOW_MS = Math.max(0, Number(process.env.ANNOUNCEMEN
 const CREATURE_HOLDERS_URL    = 'https://explorer.immutable.com/api/v2/tokens/0xCf44b1cBC959295bbBb49935B1b339cC0AA77cdA/holders';
 const LAND_HOLDERS_URL        = 'https://eth.blockscout.com/api/v2/tokens/0x8bf3a40ea2337e6e4f6e540680ea6390cb3b4e11/holders';
 const HOLDER_CACHE_TTL_MS     = 30 * 60 * 1000;
+const HOLDER_CACHE_TTL_INDEXED_MS = 5 * 60 * 1000;
 const DIST_THRESHOLDS         = [1, 2, 5, 10]; // bucket breakpoints
 
 // Highrise ESTATE: minting an estate locks N LAND parcels INTO this contract and issues
@@ -104,11 +123,12 @@ const DIST_THRESHOLDS         = [1, 2, 5, 10]; // bucket breakpoints
 // end up holding fewer parcels than it was minted with — estate 11927738 was minted with
 // 144 and the contract holds 57 of them today — and NEITHER the EstateMinted log NOR the
 // contract's own estatesToParcels array shrinks to match, so both say 144. The only
-// truthful count is LAND ownership itself, parcel by parcel. Today that means the credit
-// below runs high by roughly 100 parcels across 3 wallets: it can make a wallet look like
-// it holds more LAND than it does, never less, so it never wrongly locks anyone out of
-// Council eligibility. The holders page publishes the exact figure instead, counted from
-// the parcel sweep in landQuality().
+// truthful count is LAND ownership itself, parcel by parcel. Our own chain index has
+// exactly that, so with it the credit is exact (estateAttributionFromIndex): a parcel
+// counts only while the estate contract still holds it. Without it, the fallback below
+// runs high by roughly 100 parcels across 3 wallets: it can make a wallet look like it
+// holds more LAND than it does, never less, so it never wrongly locks anyone out of
+// Council eligibility.
 const ESTATE_CONTRACT         = '0x8dcbcafacfdc935d084dc19983194509813da6bd';
 const ESTATE_LOGS_URL         = `https://eth.blockscout.com/api/v2/addresses/${ESTATE_CONTRACT}/logs`;
 // topic0 of EstateMinted(uint256,address,uint32[]) — filters the contract's log feed to
@@ -348,9 +368,32 @@ const EMPTY_ESTATE_ATTRIBUTION = {
 const estateCache = { data: null, at: 0, inFlight: null };
 const ESTATE_CACHE_TTL_MS = 30 * 60 * 1000;
 
+// The same three answers from our own chain index, and exact. Estates are taken oldest mint
+// first, so a parcel that moved from one estate into another ends up with the later one, and
+// a parcel only counts while the estate contract still holds it.
+function estateAttributionFromIndex() {
+  const land = chainIndex.owners('land');
+  const claim = new Map();
+  let live = 0;
+  for (const e of chainIndex.estates()) {
+    live++;
+    for (const tokenId of e.parcels || []) claim.set(tokenId, e.owner);
+  }
+  const credits = new Map();
+  const parcelOwner = new Map();
+  for (const [tokenId, owner] of claim) {
+    if (land.get(tokenId) !== ESTATE_CONTRACT) continue; // left the estate after it was minted
+    parcelOwner.set(tokenId, owner);
+    credits.set(owner, (credits.get(owner) || 0) + 1);
+  }
+  return { credits, parcelOwner, estates: { live } };
+}
+
 // Stale-while-revalidate, same contract as getHolderStats: a cached copy answers at once
-// and a refresh runs behind it. A failed refresh keeps whatever we already had.
+// and a refresh runs behind it. A failed refresh keeps whatever we already had. With our
+// own index the answer costs nothing and is always current, so it skips the cache.
 function getEstateAttribution() {
+  if (chainIndex.usable('mainnet')) return Promise.resolve(estateAttributionFromIndex());
   const fresh = estateCache.data && Date.now() - estateCache.at < ESTATE_CACHE_TTL_MS;
   if (!fresh && !estateCache.inFlight) {
     estateCache.inFlight = buildEstateAttribution()
@@ -432,9 +475,12 @@ async function computeHolderStats() {
   fetchProgress.creaturePages = 0;
   fetchProgress.landPages = 0;
 
+  // Our own chain index first (see lib/chain-index.js); the explorer feeds only until it has
+  // caught up and checked out against the chain.
+  await Promise.all([chainIndexWarm('zkevm'), chainIndexWarm('mainnet')]);
   const [creatureCounts, landCounts, estate] = await Promise.all([
-    fetchCreatureCounts(() => fetchProgress.creaturePages++),
-    fetchHolderCounts(LAND_HOLDERS_URL,     () => fetchProgress.landPages++),
+    chainIndex.usable('zkevm') ? chainIndex.counts('creature') : fetchCreatureCounts(() => fetchProgress.creaturePages++),
+    chainIndex.usable('mainnet') ? chainIndex.counts('land') : fetchHolderCounts(LAND_HOLDERS_URL, () => fetchProgress.landPages++),
     // Non-fatal: a failed estate lookup just leaves estate-locked LAND uncredited
     // (and the phantom contract holding removed below), rather than failing the snapshot.
     getEstateAttribution().catch(() => EMPTY_ESTATE_ATTRIBUTION),
@@ -491,7 +537,9 @@ async function computeHolderStats() {
 
 function getHolderStats() {
   const now = Date.now();
-  const isFresh = holderCache.data && (now - holderCache.fetchedAt) < HOLDER_CACHE_TTL_MS;
+  // From our own index a snapshot is a few milliseconds of counting, so it can be fresh.
+  const ttl = chainIndexReady() ? HOLDER_CACHE_TTL_INDEXED_MS : HOLDER_CACHE_TTL_MS;
+  const isFresh = holderCache.data && (now - holderCache.fetchedAt) < ttl;
   if (isFresh) return Promise.resolve(holderCache.data);
 
   // Kick off background refresh if not already running
@@ -2610,6 +2658,7 @@ setInterval(() => { getCollectionIndex(); }, 60 * 60 * 1000).unref(); // hourly 
 // ~120 pages of upstream crawl every time somebody opens the tab. The client is told when
 // the snapshot was taken and hides the section while the first one builds.
 const QUALITY_TTL_MS       = 12 * 60 * 60 * 1000;
+const QUALITY_TTL_INDEXED_MS = 25 * 60 * 1000; // under the 30-minute timer, so each tick rebuilds
 const QUALITY_RETRY_MS     = 5 * 60 * 1000;   // nothing to serve → try again soon
 const QUALITY_DEGRADED_MS  = 60 * 60 * 1000;  // an older snapshot still serves → go gently
 const QUALITY_PARTIAL_MS   = 15 * 60 * 1000;  // one side missing → re-sweep within the hour
@@ -2659,6 +2708,20 @@ async function fetchLandParcels() {
       parcels.push({ tokenId: String(it.id), owner, tier });
     }
   });
+  return parcels;
+}
+
+// The same list from our own chain index. The tier isn't on-chain: it comes from the parcel
+// catalogue (the slime index, or the bare tier list while that builds). Null until one of
+// them has loaded, which leaves the LAND half out and retries on the partial clock.
+function landParcelsFromIndex() {
+  const tiers = slimeIndex.getSlimeIndex() || landTierIndex();
+  if (!tiers?.byToken) return null;
+  const parcels = [];
+  for (const [tokenId, owner] of chainIndex.owners('land')) {
+    const tier = tiers.byToken.get(tokenId)?.tier;
+    if (tier) parcels.push({ tokenId, owner, tier });
+  }
   return parcels;
 }
 
@@ -2787,11 +2850,13 @@ async function buildHolderQuality() {
   // flight instead. Only if there is no build at all do we go LAND-only.
   let coll = getCollectionIndex();
   if (!coll && collectionIndex.inFlight) coll = await collectionIndex.inFlight;
+  // Owners from our own chain index when it checks out; the upstream sweeps before that.
   const [ownersByToken, parcels, estate] = await Promise.all([
-    coll
-      ? fetchCreatureOwners().catch(err => { console.error('Creature owner sweep failed:', err.message); return null; })
-      : Promise.resolve(null),
-    fetchLandParcels().catch(err => { console.error('LAND parcel sweep failed:', err.message); return null; }),
+    !coll ? Promise.resolve(null)
+      : chainIndex.usable('zkevm') ? Promise.resolve(new Map(chainIndex.owners('creature')))
+      : fetchCreatureOwners().catch(err => { console.error('Creature owner sweep failed:', err.message); return null; }),
+    chainIndex.usable('mainnet') ? Promise.resolve(landParcelsFromIndex())
+      : fetchLandParcels().catch(err => { console.error('LAND parcel sweep failed:', err.message); return null; }),
     getEstateAttribution().catch(() => EMPTY_ESTATE_ATTRIBUTION),
   ]);
 
@@ -2812,7 +2877,8 @@ const qualityIndex = { data: null, at: 0, inFlight: null, failedAt: 0, coolMs: 0
 // on the short clock, so the missing half gets another go soon.
 function getHolderQuality() {
   const partial = qualityIndex.data && !(qualityIndex.data.creatures && qualityIndex.data.land);
-  const ttl = partial ? QUALITY_PARTIAL_MS : QUALITY_TTL_MS;
+  // From our own index a rebuild crawls nothing, so it can follow the half-hourly timer.
+  const ttl = partial ? QUALITY_PARTIAL_MS : chainIndexReady() ? QUALITY_TTL_INDEXED_MS : QUALITY_TTL_MS;
   const fresh = qualityIndex.data && Date.now() - qualityIndex.at < ttl;
   const cooling = Date.now() - qualityIndex.failedAt < qualityIndex.coolMs;
   if (!fresh && !qualityIndex.inFlight && !cooling) {
@@ -11892,7 +11958,9 @@ const server = http.createServer((request, response) => {
       'Content-Type': 'application/json; charset=utf-8',
       'Cache-Control': 'no-store',
     });
-    response.end(JSON.stringify(fetchProgress));
+    // `index`: how far our own chain index has read, and whether it checks out. Node names
+    // and block numbers only, never a node URL (Alchemy's carries the key).
+    response.end(JSON.stringify({ ...fetchProgress, index: chainIndex.status() }));
     return;
   }
 

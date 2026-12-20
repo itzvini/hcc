@@ -1526,7 +1526,16 @@ Required env vars (see `.env`):
   overrides it for translations only. `ANNOUNCEMENTS_TRANSLATE=off` turns translation off,
   for a local run against the live database that shouldn't spend API calls.
 - `ETH_RPC_URL` — optional override for the Ethereum RPC used in per-wallet holdings
-  lookups (defaults to a public Blockscout endpoint).
+  lookups (defaults to a public Blockscout endpoint, which has answered servers with a
+  Cloudflare 403 since December 2026; `lib/eth-rpc.js` fails over to Alchemy and publicnode).
+- `CHAIN_INDEX=0` — turns off the chain index (`lib/chain-index.js`), our own record of
+  who owns every Creature, LAND parcel and estate, read from Transfer logs into
+  `chain_owners` / `chain_estates` / `chain_cursors`. Holder counts, estate credits and the
+  rarity close-up use it once it has caught up and matches `totalSupply()`; the Blockscout
+  feeds are only the fallback before that. Its first full read takes 10 to 20 minutes;
+  progress is on `/api/holders/progress` under `index`. Set it to 0 for a throwaway local
+  server. `CHAIN_INDEX_ZK_NODES` / `CHAIN_INDEX_ETH_NODES` (`name|url|span,…`) replace a
+  chain's node list.
 
 In the Discord developer portal, register these **OAuth2 → Redirects**:
 
