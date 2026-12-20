@@ -2206,8 +2206,9 @@ details.rm-phase[open] > .rm-grid { animation: rm-fade .3s ease; }
 .col-approx { color: var(--hr-fg-4); margin-right: 3px; }
 
 .col-card {
-  /* Text column left, preview strip right; the expanded item grid spans both */
-  display: grid; grid-template-columns: minmax(0, 1fr) auto;
+  /* One column: text, then the preview strip, then the button and the expanded grid.
+     The release note opens over the card from the Note chip, so it takes no room here. */
+  display: grid; grid-template-columns: minmax(0, 1fr);
   column-gap: 26px; align-items: start;
   position: relative; overflow: hidden; isolation: isolate;
   padding: 18px 20px 16px; border-radius: var(--hr-radius-xl);
@@ -2285,28 +2286,70 @@ details.rm-phase[open] > .rm-grid { animation: rm-fade .3s ease; }
 }
 
 /* A release annotation: context the archive can't get from the catalogue. Deliberately
-   unlike the quote above it — that's an announcement from the day, this is an editorial
-   aside — so it gets a small frame rather than more italic prose. Named -annot, not -note:
-   .col-note is already the approx-date fineprint further down, and reusing it put a border
-   and a background around that too. */
+   unlike the quote above it (that's an announcement from the day, this is an editorial
+   aside), so it gets its own frame rather than more italic prose. Named -annot, not -note:
+   .col-note is already the approx-date fineprint further down.
+   It starts folded behind the Note chip in the card's header and opens over the card on
+   hover, focus or click (collections.js places it). It sits beside .col-card in the
+   .col-stop, not inside it, because the card clips its overflow and a long note runs past
+   a short card. */
+.col-annot-btn {
+  display: inline-flex; align-items: center; gap: 6px; margin-left: auto; cursor: pointer;
+  padding: 4px 11px 4px 9px; border-radius: var(--hr-radius-pill);
+  font: 800 10.5px/1.4 var(--hr-sans); letter-spacing: .06em; text-transform: uppercase;
+  color: color-mix(in srgb, var(--hr-banana) 85%, var(--hr-fg-0));
+  background: color-mix(in srgb, var(--hr-banana) 9%, transparent);
+  border: 1px solid color-mix(in srgb, var(--hr-banana) 28%, transparent);
+  transition: background .2s, border-color .2s, box-shadow .2s;
+}
+.col-annot-btn svg { width: 13px; height: 13px; flex: none; }
+.col-annot-btn:hover,
+.col-annot-btn[aria-expanded="true"] {
+  background: color-mix(in srgb, var(--hr-banana) 17%, transparent);
+  border-color: color-mix(in srgb, var(--hr-banana) 55%, transparent);
+  box-shadow: 0 0 16px color-mix(in srgb, var(--hr-banana) 24%, transparent);
+}
+.col-annot-btn:focus-visible { outline: 2px solid var(--hr-banana); outline-offset: 2px; }
+
+/* Open notes lift their whole stop above the cards that follow */
+.col-stop.has-annot { z-index: 30; }
 .col-annot {
-  display: flex; flex-wrap: wrap; align-items: baseline; gap: 5px 9px;
-  margin-top: 13px; padding: 10px 13px;
-  border-radius: var(--hr-radius-md);
-  border: 1px solid color-mix(in srgb, var(--hr-banana) 22%, transparent);
-  background: color-mix(in srgb, var(--hr-banana) 7%, transparent);
+  position: absolute; z-index: 30; top: 52px; right: 20px;
+  width: min(360px, calc(100% - 24px));
+  display: flex; flex-direction: column; gap: 6px;
+  padding: 13px 15px 14px; border-radius: var(--hr-radius-lg);
+  border: 1px solid color-mix(in srgb, var(--hr-banana) 32%, transparent);
+  background: linear-gradient(180deg,
+    color-mix(in srgb, var(--hr-banana) 8%, rgba(38,37,43,.94)), rgba(22,21,26,.96));
+  backdrop-filter: blur(14px);
+  box-shadow: var(--hr-shadow-3), 0 0 32px color-mix(in srgb, var(--hr-banana) 12%, transparent),
+              inset 0 1px 0 rgba(255,255,255,.07);
+  opacity: 0; visibility: hidden; pointer-events: none;
+  transform: translateY(-6px) scale(.98); transform-origin: top right;
+  transition: opacity .18s, transform .22s cubic-bezier(.2,.7,.2,1), visibility 0s linear .22s;
+}
+.col-annot.is-shown {
+  opacity: 1; visibility: visible; pointer-events: auto; transform: none;
+  transition: opacity .18s, transform .22s cubic-bezier(.2,.7,.2,1), visibility 0s;
+}
+/* Caret pointing up at the chip; --caret is set from the chip's width when it opens */
+.col-annot::before {
+  content: ""; position: absolute; top: -6px; right: var(--caret, 26px);
+  width: 10px; height: 10px; transform: rotate(45deg);
+  background: color-mix(in srgb, var(--hr-banana) 8%, rgb(38,37,43));
+  border-left: 1px solid color-mix(in srgb, var(--hr-banana) 32%, transparent);
+  border-top: 1px solid color-mix(in srgb, var(--hr-banana) 32%, transparent);
 }
 .col-annot-lbl {
-  flex: none;
   font: 800 9.5px/1.4 var(--hr-sans); letter-spacing: .07em; text-transform: uppercase;
   color: color-mix(in srgb, var(--hr-banana) 82%, var(--hr-fg-0));
 }
-.col-annot-t { flex: 1 1 12ch; font-size: 12.5px; line-height: 1.55; color: var(--hr-fg-2); }
+.col-annot-t { font-size: 13px; line-height: 1.6; color: var(--hr-fg-1); }
 
-/* Collapsed preview strip — a tidy 4-wide block in the card's right column */
+/* Collapsed preview strip, under the rarity bar in the text column: one row on desktop */
 .col-hero {
   display: flex; flex-wrap: wrap; align-content: start; gap: 8px;
-  width: 232px; margin-top: 2px;
+  margin-top: 15px;
 }
 .col-hero-t {
   display: grid; place-items: center; width: 52px; height: 52px;
@@ -2525,8 +2568,11 @@ details.rm-phase[open] > .rm-grid { animation: rm-fade .3s ease; }
   .col-stop:hover .col-card,
   .col-stop:hover .col-node,
   .col-hero-t:hover,
+  .col-annot,
+  .col-annot.is-shown,
   .col-item:hover .col-item-fig,
   .col-item:focus-visible .col-item-fig { transform: none; }
+  .col-annot, .col-annot.is-shown, .col-annot-btn { transition: none; }
   .col-modal::backdrop { backdrop-filter: none; }
 }
 
@@ -2541,11 +2587,6 @@ details.rm-phase[open] > .rm-grid { animation: rm-fade .3s ease; }
   .col-search-in { width: 100%; }
   .ctr-sortwrap { flex: 1 1 auto; min-width: 0; justify-content: flex-end; }
   .ctr-sort { min-width: 0; }
-}
-/* Below this the card's right-hand preview strip no longer fits beside the text */
-@media (max-width: 780px) {
-  .col-card { grid-template-columns: minmax(0, 1fr); }
-  .col-hero { width: auto; margin-top: 15px; }
 }
 @media (max-width: 620px) {
   /* Rail moves above the card, so the spine hugs the left edge on phones */

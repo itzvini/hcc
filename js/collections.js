@@ -334,6 +334,104 @@ function itemGrid(rel) {
     </button>`).join('')}</div>`;
 }
 
+/* ------------------------------------------------------------ release notes */
+
+// A release note stays folded behind the Note chip in the card's header. Hover or keyboard
+// focus shows it; a click or tap pins it open until a second click, a click elsewhere or
+// Escape. The panel lives beside the card, not in it, because the card clips its overflow
+// and a long note runs past a short card.
+const NOTE_ICON = `<svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+  <path d="M4 2.5h5.5L12 5v8.5H4z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/>
+  <path d="M6 8h4M6 10.5h3" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>`;
+let annotTimer = 0;
+
+function annotFor(btn) { return document.getElementById(btn.getAttribute('aria-controls')); }
+function annotBtn(pop) { return document.querySelector(`.col-annot-btn[aria-controls="${pop.id}"]`); }
+
+// Under the chip, right edges lined up, caret under the chip's centre. Measured on open, so
+// it holds in every layout, including the phone one where the date sits above the card.
+function placeAnnot(btn, pop) {
+  const stop = btn.closest('.col-stop').getBoundingClientRect();
+  const b = btn.getBoundingClientRect();
+  pop.style.top = `${Math.round(b.bottom - stop.top + 9)}px`;
+  pop.style.right = `${Math.max(0, Math.round(stop.right - b.right))}px`;
+  pop.style.setProperty('--caret', `${Math.round(b.width / 2 - 5)}px`);
+}
+
+function showAnnot(btn, pin) {
+  const pop = annotFor(btn);
+  if (!pop) return;
+  clearTimeout(annotTimer);
+  document.querySelectorAll('.col-annot.is-shown').forEach(p => { if (p !== pop) hideAnnot(p, true); });
+  if (!pop.classList.contains('is-shown')) placeAnnot(btn, pop);
+  pop.classList.add('is-shown');
+  btn.closest('.col-stop').classList.add('has-annot');
+  btn.setAttribute('aria-expanded', 'true');
+  if (pin) pop.dataset.pinned = '1';
+}
+
+function hideAnnot(pop, force) {
+  if (!pop || (!force && pop.dataset.pinned)) return;
+  delete pop.dataset.pinned;
+  pop.classList.remove('is-shown');
+  pop.closest('.col-stop')?.classList.remove('has-annot');
+  annotBtn(pop)?.setAttribute('aria-expanded', 'false');
+}
+
+function wireAnnots(box) {
+  if (box.dataset.annotWired) return;
+  box.dataset.annotWired = '1';
+  const NOTE = '.col-annot-btn, .col-annot';
+  const popOf = el => (el.classList.contains('col-annot') ? el : annotFor(el));
+
+  // Hover is for a mouse only: on touch, the emulated hover would open the note and the
+  // tap's click would shut it again straight away.
+  box.addEventListener('pointerover', e => {
+    if (e.pointerType !== 'mouse') return;
+    const btn = e.target.closest('.col-annot-btn');
+    if (btn) showAnnot(btn, false);
+    else if (e.target.closest('.col-annot')) clearTimeout(annotTimer);
+  });
+  box.addEventListener('pointerout', e => {
+    if (e.pointerType !== 'mouse') return;
+    const from = e.target.closest(NOTE);
+    if (!from || from.contains(e.relatedTarget)) return;
+    const pop = popOf(from);
+    const to = e.relatedTarget?.closest?.(NOTE);
+    if (to && popOf(to) === pop) return;            // chip to its own note, or back
+    clearTimeout(annotTimer);
+    annotTimer = setTimeout(() => hideAnnot(pop, false), 180);
+  });
+  box.addEventListener('click', e => {
+    const btn = e.target.closest('.col-annot-btn');
+    if (!btn) return;
+    const pop = annotFor(btn);
+    if (pop?.dataset.pinned) hideAnnot(pop, true);
+    else showAnnot(btn, true);
+  });
+  box.addEventListener('focusin', e => {
+    const btn = e.target.closest('.col-annot-btn');
+    if (btn && btn.matches(':focus-visible')) showAnnot(btn, false);
+  });
+  box.addEventListener('focusout', e => {
+    const btn = e.target.closest('.col-annot-btn');
+    if (btn) hideAnnot(annotFor(btn), false);
+  });
+  document.addEventListener('click', e => {
+    if (e.target.closest?.(NOTE)) return;
+    document.querySelectorAll('.col-annot.is-shown').forEach(p => hideAnnot(p, true));
+  });
+  document.addEventListener('keydown', e => {
+    if (e.key !== 'Escape') return;
+    const pop = document.querySelector('.col-annot.is-shown');
+    if (!pop) return;
+    const btn = annotBtn(pop);
+    const hadFocus = pop.contains(document.activeElement) || btn === document.activeElement;
+    hideAnnot(pop, true);
+    if (hadFocus) btn?.focus();
+  });
+}
+
 function card(rel, idx) {
   const meta = TYPES[rel.type] || TYPES.other;
   const open = openCards.has(rel.id);
@@ -351,6 +449,7 @@ function card(rel, idx) {
         <header class="col-card-top">
           <span class="col-type"><span aria-hidden="true">${meta.ico}</span>${esc(t(`col.type1.${rel.type}`))}</span>
           ${rel.announced ? `<span class="col-badge" title="${esc(t('col.announced.tip'))}">${esc(t('col.announced'))}</span>` : ''}
+          ${rel.note ? `<button class="col-annot-btn" type="button" aria-expanded="false" aria-controls="col-annot-${esc(rel.id)}">${NOTE_ICON}<span>${esc(t('col.annot'))}</span></button>` : ''}
         </header>
         <h3 class="col-card-h"><a class="col-card-link" href="${codexHref('release', rel.id)}">${esc(rel.name)}</a></h3>
         <p class="col-card-meta">
@@ -360,14 +459,8 @@ function card(rel, idx) {
         ${rarityMix(rel)}
         ${rel.gift ? `<p class="col-gift"><span aria-hidden="true">🎁</span>${esc(rel.gift)}</p>` : ''}
         ${rel.quote ? `<blockquote class="col-quote">${discordMarkup(rel.quote)}</blockquote>` : ''}
-        ${rel.note ? `<aside class="col-annot">
-          <span class="col-annot-lbl">${esc(t('col.annot'))}</span>
-          <span class="col-annot-t">${esc(rel.note)}</span>
-        </aside>` : ''}
+        ${heroStrip(rel)}
       </div>
-      ${heroStrip(rel)}
-      <!-- Own grid row, after the preview strip, so the stacked mobile card reads
-           text → thumbnails → button rather than burying the strip below the button. -->
       <button class="col-more" type="button" data-toggle="${esc(rel.id)}" aria-expanded="${open}" aria-controls="col-body-${esc(rel.id)}">
         <span>${esc(t(open ? 'col.hide' : 'col.show'))}</span>
         <span class="col-more-caret" aria-hidden="true">▾</span>
@@ -377,6 +470,10 @@ function card(rel, idx) {
         ${approx ? `<p class="col-note">${esc(t('col.note.approx'))}</p>` : ''}
       </div>
     </article>
+    ${rel.note ? `<div class="col-annot" id="col-annot-${esc(rel.id)}" role="note">
+      <span class="col-annot-lbl">${esc(t('col.annot'))}</span>
+      <span class="col-annot-t">${esc(rel.note)}</span>
+    </div>` : ''}
   </li>`;
 }
 
@@ -465,6 +562,8 @@ function wire(box) {
   box.querySelector('#col-reset')?.addEventListener('click', () => {
     activeTypes.clear(); query = ''; render();
   });
+
+  wireAnnots(box);
 
   // One delegated listener on the box covers every item tile, including the grids
   // that get built later when a release is expanded.
