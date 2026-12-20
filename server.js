@@ -31,6 +31,7 @@ let lsLimits = { data: null, at: 0, failedAt: 0 };
 const LS_LIMITS_TTL_MS = 5 * 60 * 1000;
 const LS_LIMITS_FAIL_MS = 60 * 1000;
 const creatureFallback = require('./lib/creature-fallback'); // Blockscout read-only browse fallback
+const { normalizeTraitType, traitEntries } = require('./lib/creature-traits'); // metadata → trait list
 const slimeIndex = require('./lib/slime-index');
 const { createChainIndex } = require('./lib/chain-index'); // our own owner list, from Transfer logs
 const portfolio = require('./lib/portfolio');           // a wallet's holdings, day by day
@@ -1638,28 +1639,16 @@ const MKT_LISTINGS_TTL_MS = 60 * 1000;
 const CREATURE_IMG_HOST   = 'https://cdn-production.joinhighrise.com'; // Creature art host (see CSP img-src)
 const listingsCache = new Map(); // cursor ('' = first page) -> { data, at }
 
-// A chunk of the collection still carries an older metadata format: camelCase trait
-// keys ('backgroundColor') and a junk 'attributes' entry (verified live 2026-06-10 —
-// 24 of 103 listed tokens). Normalize to the display form the rest of the collection
-// uses, so trait filters and facets see ONE vocabulary, not two. Snake_case keys
-// ('animation_url_mime_type') are technical metadata, never real traits — dropped.
-function normalizeTraitType(tt) {
-  const s = String(tt ?? '').trim();
-  if (!s || s === 'attributes' || s.includes('_')) return null;
-  return s.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/\b[a-z]/g, c => c.toUpperCase());
-}
-
-// Shape a raw metadata record into just the public fields the client needs.
+// Shape a raw metadata record into just the public fields the client needs. The trait list
+// comes through lib/creature-traits.js, which knows the collection's three metadata shapes.
 function shapeCreatureMeta(r, tokenId) {
   return {
     name: r.name || `Highrise Creature #${tokenId}`,
     image: r.image || null,
     description: r.description || null,
-    attributes: Array.isArray(r.attributes)
-      ? r.attributes
-          .map(a => ({ trait: normalizeTraitType(a.trait_type), value: a.value }))
-          .filter(a => a.trait && (typeof a.value === 'string' || typeof a.value === 'number'))
-      : [],
+    attributes: traitEntries(r.attributes)
+      .map(a => ({ trait: normalizeTraitType(a.trait_type), value: a.value }))
+      .filter(a => a.trait && (typeof a.value === 'string' || typeof a.value === 'number')),
   };
 }
 
@@ -2038,7 +2027,7 @@ async function getOwnedCreatures(address) {
       // Capture any inline attributes immediately so traits exist even if the catalogue
       // (statistical rank) isn't warm yet; the catalogue overlay below refines them.
       const traits = {};
-      for (const a of (n.attributes ?? [])) {
+      for (const a of traitEntries(n.attributes)) {
         const type = normalizeTraitType(a.trait_type || a.trait || a.name);
         if (type && a.value != null && a.value !== '' && !(type in traits)) traits[type] = String(a.value);
       }
@@ -2747,7 +2736,7 @@ function creatureQuality(ownersByToken, coll) {
   const wallets = new Set();
 
   // The rarest tier PRESENT, not a hardcoded "Legendary" — Gen 2 need not use the same
-  // words, and 11,002 of today's 11,111 Creatures are Epic with nothing below it.
+  // words, and 11,035 of today's 11,111 Creatures are Epic with nothing below it.
   let topTier = null;
   for (const known of coll.byId.values()) {
     if (known.rarity && (topTier == null || rarityRank(known.rarity) < rarityRank(topTier))) topTier = known.rarity;
@@ -2757,8 +2746,9 @@ function creatureQuality(ownersByToken, coll) {
     wallets.add(owner);
     const known = coll.byId.get(tokenId);
     if (!known) continue;
-    // 33 Creatures carry no attributes at all, so they have no rarity either. They get
-    // their own label rather than being folded into the commonest tier.
+    // A Creature with no Rarity trait gets its own label rather than being folded into the
+    // commonest tier. None lacks one today: the 33 that used to show here keep their traits
+    // one level down, and lib/creature-traits.js now reads them.
     const tier = known.rarity || 'Untraited';
     supplyByTier.set(tier, (supplyByTier.get(tier) || 0) + 1);
     if (!walletsByTier.has(tier)) walletsByTier.set(tier, new Set());
