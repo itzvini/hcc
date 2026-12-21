@@ -1572,7 +1572,7 @@ const PHONE_SETUP = {
           <div class="gdemo-ph-scr is-site">
             <div class="gdemo-ph-url">${ico('lock', 10)}<span>${PH_URL}<em data-gd="phpath"></em></span></div>
             <div class="gdemo-ph-site">
-              <div class="gdemo-ph-sitehead"><img src="/img/brands/icon_hcc.png" alt="" /><span>Highrise Creature Club</span></div>
+              <div class="gdemo-ph-sitehead"><img src="/img/brands/icon_hcc_xmas.svg" alt="" /><span>Highrise Creature Club</span></div>
               <div class="gdemo-ph-sitenav" data-gd="phnav">${pill('nav.club')}${pill('nav.market')}${pill('nav.marketplace', 'phmarket')}${pill('nav.guides')}</div>
               <div class="gdemo-ph-view is-club">
                 <div class="gdemo-ph-hero"><b>Highrise Creature Club</b><span>${t('gm.demo.ph.heroSub')}</span></div>

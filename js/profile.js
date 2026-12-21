@@ -183,7 +183,7 @@ function shortWallet(w) { return w ? `${w.slice(0, 6)}…${w.slice(-4)}` : ''; }
 
 // Brand marks for the stat chips (same assets the marketplace collection switcher uses).
 const STAT_ICONS = {
-  creatures: '/img/brands/icon_hcc.png',
+  creatures: '/img/brands/icon_hcc_xmas.svg',
   land:      'https://cdn.discordapp.com/emojis/974503320414744626.webp?size=128',
 };
 

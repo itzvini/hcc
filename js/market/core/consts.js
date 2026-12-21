@@ -72,7 +72,7 @@ export const LAND_CONTRACT_L1 = '0x8bf3a40ea2337e6e4f6e540680ea6390cb3b4e11';
 // Brand marks for each collection (real assets, not emoji): the HCC glyph for Creatures,
 // the Highrise LAND emoji for LAND. cdn.discordapp.com is in the page CSP img-src.
 export const COLL_ICONS = {
-  creatures: '/img/brands/icon_hcc.png',
+  creatures: '/img/brands/icon_hcc_xmas.svg',
   land:      'https://cdn.discordapp.com/emojis/974503320414744626.webp?size=128',
 };
 export const COLLECTIONS = {
