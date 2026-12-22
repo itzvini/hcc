@@ -463,14 +463,15 @@ body { margin: 0; opacity: 0; background: #141317; color: #CCCADC; animation: bo
 </section>
 
 <!-- Who actually holds the 7 seats. Hand-maintained: the roster is editorial, so the
-     names, seat labels and term dates live here (term one ran from the results,
-     2026-06-17, and was extended to 2027-01-03 so term two starts 2027-01-04; the
-     appointed seats were named 2026-06-08). js/council.js only fills
-     in the localised dates and the term-progress bar — see [data-term-start]. -->
+     names, seat labels and term dates live here. Term two's four were elected in
+     December 2026 (election 2, one open race, in order of votes) and sit from 2027-01-04
+     to 2027-07-03. Apselene and RavingRiley were appointed 2026-06-08; BellsDC took
+     Judacious's Pocket Worlds seat for term two. js/council.js only fills in the
+     localised dates and the term-progress bar — see [data-term-start]. -->
 <section class="wrap">
   <div class="eyebrow" data-i18n="cboard.eyebrow">Who holds the seats</div>
   <h2 data-i18n="cboard.h2">Meet your Council</h2>
-  <p class="lead" data-i18n="cboard.lead">These are term one's seats: four you elected in June and three appointed for continuity. Term one ends January 3, and the seats you elect in December start January 4.</p>
+  <p class="lead" data-i18n="cboard.lead">These are term two's seats: four you elected in December and three appointed for continuity. The term starts January 4 and runs six months.</p>
 
   <div class="cb-board" data-reveal>
     <div class="apply-aurora" aria-hidden="true"></div>
@@ -478,72 +479,72 @@ body { margin: 0; opacity: 0; background: #141317; color: #CCCADC; animation: bo
     <div class="cb-group">
       <div class="cb-group-head">
         <span class="cb-gchip is-elected" data-i18n="cboard.group.elected">Elected by holders</span>
-        <span class="cb-gmeta" data-i18n="cboard.group.elected.meta">4 seats, elected in June</span>
+        <span class="cb-gmeta" data-i18n="cboard.group.elected.meta">4 seats, elected in December</span>
       </div>
       <ul class="cb-grid" role="list">
-        <li class="cb-card" data-tier="single" style="--i:0">
-          <span class="cb-glow" aria-hidden="true"></span>
-          <div class="cb-top">
-            <span class="cb-mono" aria-hidden="true">T</span>
-            <span class="apply-tier" data-tier="single" data-i18n="cboard.seat.member">Member seat</span>
-          </div>
-          <h3 class="cb-name">Tounni</h3>
-          <p class="cb-role" data-i18n="cboard.role.single">Elected by holders of 1 to 4 assets</p>
-          <div class="cb-term" data-term-start="2026-06-17" data-term-end="2027-01-03">
-            <div class="cb-term-row">
-              <span class="cb-term-k" data-i18n="cboard.term">Term 1</span>
-              <span class="cb-term-v" data-term-range>Jun 17, 2026 – Jan 3, 2027</span>
-            </div>
-            <div class="cb-term-bar" aria-hidden="true"><i></i></div>
-            <span class="cb-term-left" data-term-left></span>
-          </div>
-        </li>
-        <li class="cb-card" data-tier="single" style="--i:1">
-          <span class="cb-glow" aria-hidden="true"></span>
-          <div class="cb-top">
-            <span class="cb-mono" aria-hidden="true">C</span>
-            <span class="apply-tier" data-tier="single" data-i18n="cboard.seat.member">Member seat</span>
-          </div>
-          <h3 class="cb-name">crybabyjeana</h3>
-          <p class="cb-role" data-i18n="cboard.role.single">Elected by holders of 1 to 4 assets</p>
-          <div class="cb-term" data-term-start="2026-06-17" data-term-end="2027-01-03">
-            <div class="cb-term-row">
-              <span class="cb-term-k" data-i18n="cboard.term">Term 1</span>
-              <span class="cb-term-v" data-term-range>Jun 17, 2026 – Jan 3, 2027</span>
-            </div>
-            <div class="cb-term-bar" aria-hidden="true"><i></i></div>
-            <span class="cb-term-left" data-term-left></span>
-          </div>
-        </li>
-        <li class="cb-card" data-tier="mid" style="--i:2">
+        <li class="cb-card" data-tier="open" style="--i:0">
           <span class="cb-glow" aria-hidden="true"></span>
           <div class="cb-top">
             <span class="cb-mono" aria-hidden="true">G</span>
-            <span class="apply-tier" data-tier="mid" data-i18n="cboard.seat.patron">Patron seat</span>
+            <span class="apply-tier" data-tier="open" data-i18n="cboard.seat.elected">Elected seat</span>
           </div>
           <h3 class="cb-name">Gothicness</h3>
-          <p class="cb-role" data-i18n="cboard.role.mid">Elected by holders of 5 to 14 assets</p>
-          <div class="cb-term" data-term-start="2026-06-17" data-term-end="2027-01-03">
+          <p class="cb-role" data-i18n="cboard.role.reelected">Re-elected for a second term in a row</p>
+          <div class="cb-term" data-term-start="2027-01-04" data-term-end="2027-07-03">
             <div class="cb-term-row">
-              <span class="cb-term-k" data-i18n="cboard.term">Term 1</span>
-              <span class="cb-term-v" data-term-range>Jun 17, 2026 – Jan 3, 2027</span>
+              <span class="cb-term-k" data-i18n="cboard.term">Term 2</span>
+              <span class="cb-term-v" data-term-range>Jan 4 – Jul 3, 2027</span>
             </div>
             <div class="cb-term-bar" aria-hidden="true"><i></i></div>
             <span class="cb-term-left" data-term-left></span>
           </div>
         </li>
-        <li class="cb-card" data-tier="whale" style="--i:3">
+        <li class="cb-card" data-tier="open" style="--i:1">
           <span class="cb-glow" aria-hidden="true"></span>
           <div class="cb-top">
-            <span class="cb-mono" aria-hidden="true">P</span>
-            <span class="apply-tier" data-tier="whale" data-i18n="cboard.seat.icon">Icon seat</span>
+            <span class="cb-mono" aria-hidden="true">C</span>
+            <span class="apply-tier" data-tier="open" data-i18n="cboard.seat.elected">Elected seat</span>
           </div>
-          <h3 class="cb-name">pardopony</h3>
-          <p class="cb-role" data-i18n="cboard.role.whale">Elected by holders of 15 or more assets</p>
-          <div class="cb-term" data-term-start="2026-06-17" data-term-end="2027-01-03">
+          <h3 class="cb-name">Community</h3>
+          <p class="cb-role" data-i18n="cboard.role.open">Elected by holders in December's open race</p>
+          <div class="cb-term" data-term-start="2027-01-04" data-term-end="2027-07-03">
             <div class="cb-term-row">
-              <span class="cb-term-k" data-i18n="cboard.term">Term 1</span>
-              <span class="cb-term-v" data-term-range>Jun 17, 2026 – Jan 3, 2027</span>
+              <span class="cb-term-k" data-i18n="cboard.term">Term 2</span>
+              <span class="cb-term-v" data-term-range>Jan 4 – Jul 3, 2027</span>
+            </div>
+            <div class="cb-term-bar" aria-hidden="true"><i></i></div>
+            <span class="cb-term-left" data-term-left></span>
+          </div>
+        </li>
+        <li class="cb-card" data-tier="open" style="--i:2">
+          <span class="cb-glow" aria-hidden="true"></span>
+          <div class="cb-top">
+            <span class="cb-mono" aria-hidden="true">C</span>
+            <span class="apply-tier" data-tier="open" data-i18n="cboard.seat.elected">Elected seat</span>
+          </div>
+          <h3 class="cb-name">chickynugs</h3>
+          <p class="cb-role" data-i18n="cboard.role.open">Elected by holders in December's open race</p>
+          <div class="cb-term" data-term-start="2027-01-04" data-term-end="2027-07-03">
+            <div class="cb-term-row">
+              <span class="cb-term-k" data-i18n="cboard.term">Term 2</span>
+              <span class="cb-term-v" data-term-range>Jan 4 – Jul 3, 2027</span>
+            </div>
+            <div class="cb-term-bar" aria-hidden="true"><i></i></div>
+            <span class="cb-term-left" data-term-left></span>
+          </div>
+        </li>
+        <li class="cb-card" data-tier="open" style="--i:3">
+          <span class="cb-glow" aria-hidden="true"></span>
+          <div class="cb-top">
+            <span class="cb-mono" aria-hidden="true">A</span>
+            <span class="apply-tier" data-tier="open" data-i18n="cboard.seat.elected">Elected seat</span>
+          </div>
+          <h3 class="cb-name">Autt</h3>
+          <p class="cb-role" data-i18n="cboard.role.open">Elected by holders in December's open race</p>
+          <div class="cb-term" data-term-start="2027-01-04" data-term-end="2027-07-03">
+            <div class="cb-term-row">
+              <span class="cb-term-k" data-i18n="cboard.term">Term 2</span>
+              <span class="cb-term-v" data-term-range>Jan 4 – Jul 3, 2027</span>
             </div>
             <div class="cb-term-bar" aria-hidden="true"><i></i></div>
             <span class="cb-term-left" data-term-left></span>
@@ -577,15 +578,15 @@ body { margin: 0; opacity: 0; background: #141317; color: #CCCADC; animation: bo
         <li class="cb-card is-appointed" style="--i:5">
           <span class="cb-glow" aria-hidden="true"></span>
           <div class="cb-top">
-            <span class="cb-mono" aria-hidden="true">J</span>
+            <span class="cb-mono" aria-hidden="true">B</span>
             <span class="apply-tier" data-tier="mid" data-i18n="cboard.seat.pw">Pocket Worlds</span>
           </div>
-          <h3 class="cb-name">Judacious</h3>
-          <p class="cb-role" data-i18n="cboard.role.pm">Senior producer, running Gen 2 delivery</p>
-          <div class="cb-term" data-term-start="2026-06-08">
+          <h3 class="cb-name">BellsDC</h3>
+          <p class="cb-role" data-i18n="cboard.role.artist">Club artist, drawing the drops and the Gen 2 art</p>
+          <div class="cb-term" data-term-start="2027-01-04">
             <div class="cb-term-row">
               <span class="cb-term-k" data-i18n="cboard.seated">Seated</span>
-              <span class="cb-term-v" data-term-range>Jun 8, 2026</span>
+              <span class="cb-term-v" data-term-range>Jan 4, 2027</span>
             </div>
             <span class="cb-term-left" data-i18n="cboard.term.none">No fixed term, that's the point of the seat</span>
           </div>
@@ -611,7 +612,7 @@ body { margin: 0; opacity: 0; background: #141317; color: #CCCADC; animation: bo
 
     <p class="cb-foot">
       <span data-i18n="cboard.foot">Elected seats run six months, two in a row at most, so new voices keep coming through. The appointed seats carry what the Council learned into the next term.</span>
-      <button class="apply-btn-ghost cb-foot-btn" type="button" data-subgoto="vote" data-i18n="cboard.tallies">Run or vote for term two</button>
+      <button class="apply-btn-ghost cb-foot-btn" type="button" data-subgoto="vote" data-i18n="cboard.tallies">See the full results</button>
     </p>
   </div>
 </section>

@@ -35,6 +35,10 @@ function fmtRange(start, end) {
     : `${fmtDay(start, start.getFullYear() !== end.getFullYear())} – ${fmtDay(end, true)}`;
 }
 
+function startsLabel(days) {
+  return days === 1 ? t('cboard.term.starts1') : t('cboard.term.starts').replace('{n}', days);
+}
+
 function daysLeftLabel(days) {
   if (days < 0) return t('cboard.term.over');
   if (days === 0) return t('cboard.term.lastday');
@@ -49,23 +53,31 @@ function renderTerm(box) {
   const range = box.querySelector('[data-term-range]');
   const left  = box.querySelector('[data-term-left]');
 
-  if (!end) {                                   // appointed seat — no term to count down
-    if (range) range.textContent = fmtDay(start, true);
-    return;
-  }
-  if (range) range.textContent = fmtRange(start, end);
-
   // Whole days, measured from today's midnight, so the bar and the "days left" line
   // never disagree by a few hours.
   const today = new Date();
   today.setHours(0, 0, 0, 0);
+  const gone = Math.round((today - start) / MS_DAY);   // negative until the seat starts
+
+  if (!end) {                                   // appointed seat — no term to count down
+    if (range) range.textContent = fmtDay(start, true);
+    // "Joins" before the start day, "Seated" from then on. The key goes on data-i18n
+    // too, so a language switch repaints the right word.
+    const k = box.querySelector('.cb-term-k');
+    if (k) {
+      k.dataset.i18n = gone < 0 ? 'cboard.joins' : 'cboard.seated';
+      k.textContent = t(k.dataset.i18n);
+    }
+    return;
+  }
+  if (range) range.textContent = fmtRange(start, end);
+
   const span = Math.max(1, Math.round((end - start) / MS_DAY));
-  const gone = Math.round((today - start) / MS_DAY);
   const pct  = Math.min(100, Math.max(0, Math.round((gone / span) * 100)));
 
   const fill = box.querySelector('.cb-term-bar i');
   if (fill) fill.style.setProperty('--w', `${pct}%`);
-  if (left) left.textContent = daysLeftLabel(span - gone);
+  if (left) left.textContent = gone < 0 ? startsLabel(-gone) : daysLeftLabel(span - gone);
 }
 
 function render() {
