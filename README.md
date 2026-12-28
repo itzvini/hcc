@@ -250,6 +250,10 @@ Two things feed it, and only one of them is in the repo:
 `art_id` is a hash of the picture's own bytes, so nothing in the repo or on the page names
 a Highrise item. See "About the item art" below for what this costs and what it buys.
 
+**When an item is renamed in the game,** change the name in `tools/build-collections.py` and in
+`collections.json`, then add its old and new slug to `MOVED_ITEMS` in `server.js`. An item's address
+is made from its name, so without that line every link to the old one breaks.
+
 Everything that makes those two lives in `tools/`, which is **gitignored**: the build
 script, the workbook-derived maps, the asset-portal art, and the render cache. None of it
 is needed to run or deploy the site.

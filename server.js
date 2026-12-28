@@ -11011,6 +11011,15 @@ function codexRouteOf(pathname) {
   return { kind: segs[1], args: segs.slice(2).map(s => { try { return decodeURIComponent(s); } catch { return s; } }) };
 }
 
+// Items renamed in the game. An item's address is made from its name, so a rename moves the
+// page, and the old address has to lead to the new one. Old slug to new slug.
+const MOVED_ITEMS = new Map([
+  // December 28, 2026: three items from the Year 5 drop.
+  ['demonic-duchess-wings', 'crimson-duchess-wings'],
+  ['demonic-duchess-horns', 'crimson-duchess-horns'],
+  ['triple-demon-eyes', 'pale-oracle-eyes'],
+]);
+
 // Absolute, because a scraper has no page to resolve a relative path against. Localhost
 // keeps its own origin so a local check reads its own art rather than production's.
 function siteOrigin(request) {
@@ -12172,6 +12181,18 @@ const server = http.createServer((request, response) => {
   const lang = langOfPath(requested.pathname);
   const page = untagPath(requested.pathname);
   const codex = codexRouteOf(page);
+
+  // A renamed item: 301 so search engines carry the page over, no-store so a browser never
+  // holds on to it if the name changes again. The language and the query stay.
+  const movedTo = codex && codex.kind === 'item' ? MOVED_ITEMS.get(codex.args[0]) : null;
+  if (movedTo) {
+    response.writeHead(301, {
+      Location: tagPath(`/collections/item/${movedTo}`, lang) + requested.search,
+      'Cache-Control': 'no-store',
+    });
+    response.end();
+    return;
+  }
   const profile = codex ? null : profileRouteOf(page);
   const announcement = codex || profile ? null : announcementRouteOf(page);
   const section = () => sectionPageMeta(page, origin, requested.searchParams, lang);
