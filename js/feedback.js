@@ -551,11 +551,16 @@ function signinError() {
 
 const head = (h, p) => `<p class="fb-eyebrow">${esc(t('fb.intro.eyebrow'))}</p><h2 tabindex="-1">${esc(h)}</h2>${p ? `<p class="fb-lead">${esc(p)}</p>` : ''}`;
 
+// One guest who sends the form wins the nine party items: said before they sign in, before
+// they start, and again once they're in the draw.
+const PRIZE = ['caramel', 'blackice', 'whiteout'];
+const prize = (key, more) => `<p class="fb-prize"><span class="fb-prize-pics" aria-hidden="true">${PRIZE.map(p => `<img src="${ART}combo-${p}.webp" alt="" width="420" height="440">`).join('')}</span><span>${esc(t(key))}${more ? `<small>${esc(t(more))}</small>` : ''}</span></p>`;
+
 function homeCard() {
   const v = state.viewer, status = state.form.status;
   if (status !== 'open') return head(t(status === 'closed' ? 'fb.closed.h' : 'fb.soon.h'), t(status === 'closed' ? 'fb.closed.p' : 'fb.soon.p'));
   if (!v.authenticated) {
-    return `${head(t('fb.intro.h'), t('fb.signin.p'))}${signinError()}
+    return `${head(t('fb.intro.h'), t('fb.signin.p'))}${signinError() || prize('fb.prize.p')}
       <a class="apply-discord-btn fb-discord" href="/api/auth/discord/login?return=%2Ffeedback">
         <span class="apply-discord-logo">${DISCORD_SVG}</span><span class="apply-discord-label">${esc(t('apply.signin.btn'))}</span>
         <span class="apply-discord-shine" aria-hidden="true"></span>
@@ -565,7 +570,7 @@ function homeCard() {
   if (!v.linked) return head(t('fb.link.h'), t('fb.link.p')) + other;
   if (!v.guest) return head(t('fb.notguest.h'), fill('fb.notguest.p', { name: who() })) + other;
   const begun = Object.keys(answers).some(k => k !== 'zone');
-  return `${head(t('fb.intro.h'), fill('fb.intro.p', { name: who() }))}
+  return `${head(t('fb.intro.h'), fill('fb.intro.p', { name: who() }))}${prize('fb.prize.p')}
     <button type="button" class="fb-go" data-act="go">${esc(t(begun ? 'fb.intro.resume' : 'fb.intro.go'))}</button>
     <p class="fb-small">${esc(t('fb.intro.private'))}</p>`;
 }
@@ -589,7 +594,7 @@ function thanks(first = false) {
   view = 'done'; nightTo = 1; tileNow = null; rocket = .2;
   props(); say(''); mood(4); hush(false); label();
   slime.feel(4);
-  swap(`${head(fill('fb.done.h', { name: who() }), t('fb.done.p'))}
+  swap(`${head(fill('fb.done.h', { name: who() }), t('fb.done.p'))}${prize('fb.prize.in', 'fb.prize.fair')}
     <div class="fb-row">
       <a class="fb-go" href="${WORLD_URL}" target="_blank" rel="noopener">${esc(t('fb.done.world'))}</a>
       <button type="button" class="fb-quiet" data-act="edit">${esc(t('fb.done.edit'))}</button>
