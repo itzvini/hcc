@@ -40,6 +40,7 @@ const { computeEligibility, BRACKETS, ELECTION_ID } = require('./lib/eligibility
 const { englishOf, englishOfAll } = require('./lib/candidate-english');
 const { PROPOSITIONS, PROPOSITION_IDS } = require('./lib/propositions');
 const { POLLS, pollStatus, publicRefs } = require('./lib/polls');
+const { FORMS, formStatus, cleanAnswers } = require('./lib/feedback');
 const annTranslate = require('./lib/announcement-translate'); // posts in the site's other languages
 
 // Treat common truthy spellings (1/true/yes/on, case- and whitespace-insensitive) as
@@ -8113,7 +8114,7 @@ function rateLimited(key, max, windowMs) {
 // remembers which one started the flow in a short-lived cookie — allowlisted paths
 // only, so a crafted link can never turn the callback into an open redirect.
 const RETURN_COOKIE = 'hcc_return';
-const RETURN_PATHS = new Set(['/council/vote', '/polls', '/trade']);
+const RETURN_PATHS = new Set(['/council/vote', '/polls', '/trade', '/feedback']);
 // Validate an untrusted return target against the allowlist; anything else falls back
 // to the Council vote page. Shared by login (reads it from the round-trip cookie) and
 // logout (reads it straight from the ?return= query param).
@@ -10641,6 +10642,72 @@ async function handlePollsApi(request, response, url) {
     { error: pathname === '/api/polls' || pathname === '/api/polls/vote' ? 'Method not allowed.' : 'Not found' });
 }
 
+// /api/feedback: the form for people who were at a club event (lib/feedback.js). Same
+// sign-in as the polls, then the event's own guest list decides: the Highrise account
+// behind the session has to be on it.
+//   GET  → who's asking (signed in? linked? a guest?) and, for a guest only, the
+//          questions and their own answers so far.
+//   POST { answers, done } → saves the answers so far; `done` marks the end of the form.
+// PRIVACY: the answers are tied to a Highrise account only so each guest answers once and
+// can come back to them. Nobody else's answers leave the server, and the audit log says
+// that someone answered, never what.
+async function handleFeedbackApi(request, response) {
+  const form = FORMS[0]; // the newest event; earlier ones stay in the list for their answers
+  const sid = auth.parseCookies(request)[auth.SESSION_COOKIE];
+  const session = await db.getSession(sid);
+  const status = formStatus(form);
+  const highriseId = session ? await sessionHighriseId(session) : null;
+  const guest = highriseId ? await db.isFeedbackGuest(form.id, highriseId) : false;
+
+  if (request.method === 'GET') {
+    const mine = guest ? await db.getFeedback(form.id, highriseId) : null;
+    sendJson(response, 200, {
+      viewer: session
+        ? { authenticated: true, profile: { ...publicProfile(session.profile), name: session.profile?.highriseName || null }, linked: !!highriseId, guest }
+        : { authenticated: false },
+      form: {
+        id: form.id, status,
+        closesAt: form.closesAt ? new Date(form.closesAt).toISOString() : null,
+        questions: guest && status === 'open' ? form.questions : null,
+      },
+      mine: mine ? { answers: mine.answers, done: !!mine.done_at } : null,
+    });
+    return;
+  }
+
+  if (request.method === 'POST') {
+    if (!session) { sendJson(response, 401, { error: 'Sign in to answer.' }); return; }
+    if (!guest) { sendJson(response, 403, { error: 'This form is for people who were at the event.' }); return; }
+    if (status !== 'open') { sendJson(response, 403, { error: 'This form is closed.' }); return; }
+    // One save per tap, and a guest may go back and change answers, so the limit is loose.
+    const wait = rateLimited(`feedback:${highriseId}`, 300, 60 * 60 * 1000);
+    if (wait) { sendJson(response, 429, { error: 'Too many requests. Try again shortly.' }, { 'Retry-After': String(wait) }); return; }
+    let body;
+    try { body = await readJsonBody(request); }
+    catch (err) { sendJson(response, err.statusCode || 400, { error: err.message }); return; }
+    const answers = cleanAnswers(form, body?.answers);
+    if (!answers) { sendJson(response, 400, { error: 'Those answers don\'t fit the form.' }); return; }
+    const done = body.done === true;
+    const lang = URL_LANGS.includes(body.lang) ? body.lang : 'en';
+    await db.saveFeedback({ formId: form.id, highriseId, answers, lang, done });
+    if (done) db.recordEvent({ event: 'feedback.done', discordId: session.discord_id, detail: { form: form.id } });
+    sendJson(response, 200, { ok: true });
+    return;
+  }
+
+  sendJson(response, 405, { error: 'Method not allowed.' });
+}
+
+// The Highrise account behind a session. The sign-in stores it; a session from before
+// that, or one whose account was linked since, asks Highrise again, at most once in ten
+// minutes per person.
+async function sessionHighriseId(session) {
+  if (session.profile?.highriseUserId) return session.profile.highriseUserId;
+  if (!auth.isConfigured() || rateLimited(`hrid:${session.discord_id}`, 1, 10 * 60 * 1000)) return null;
+  try { return (await auth.fetchHighriseWallet(session.discord_id)).userId || null; }
+  catch (err) { console.error('Feedback account lookup failed:', err.message); return null; }
+}
+
 // Validate a client-sent positions map into { id: { stance 1-5, rationale } }.
 function cleanPositions(raw) {
   const out = {};
@@ -10870,7 +10937,7 @@ const gzipCache = new Map(); // filePath → { etag, body } — one gzipped copy
 // router in js/app.js opens the matching tab from location.pathname. 'apply' is a
 // legacy alias — the old Apply & Vote tab now lives at /council/vote and the client
 // router rewrites it — kept so bookmarks and old OAuth redirects keep working.
-const TAB_ROUTES = new Set(['club', 'announcements', 'council', 'apply', 'polls', 'roadmap', 'collections', 'guides', 'perks',
+const TAB_ROUTES = new Set(['club', 'announcements', 'council', 'apply', 'polls', 'feedback', 'roadmap', 'collections', 'guides', 'perks',
   'holders', 'market', 'trade', 'profile', 'changelog', 'contribute', 'terms', 'privacy']);
 // Language tags: /pt/trade is /trade in Portuguese, and an address with no tag is English.
 // The tag is the language for everyone who opens the link, so a page can be shared in the
@@ -11296,6 +11363,9 @@ const SECTION_CARDS = {
     d: "See where the election stands, then sign in with Discord to check whether you can vote and which seat you can run for, match yourself to the candidates, and cast your ballot.",
   },
   "/polls": { tk: "polls.h2", dk: "polls.lead" },
+  // Reached by the link its guests get, so it has a card of its own but stays out of the
+  // site search and the sitemap.
+  "/feedback": { tk: "fb.card.t", dk: "fb.card.d", img: "/assets/feedback/card.jpg", wide: true, unlisted: true },
   "/roadmap": {
     tk: "nav.roadmap",
     d: "Two boards. Milestones tracks what the club is building, from Done to The Goal, and the Gen 2 side explains what you're owed, with the pet and creature sets beside it.",
@@ -11515,7 +11585,7 @@ const SECTION_CARDS = {
 function searchPageIndex() {
   const pages = [];
   for (const [route, card] of Object.entries(SECTION_CARDS)) {
-    if (route.startsWith('/profile') || CANONICAL_ALIAS.has(route)) continue;
+    if (route.startsWith('/profile') || CANONICAL_ALIAS.has(route) || card.unlisted) continue;
     pages.push({
       // The club's page answers to both /club and /, and / is the one worth showing.
       p: route === '/club' ? '/' : route,
@@ -11611,6 +11681,8 @@ function sectionPageMeta(pathname, origin, search, lang) {
     description: description || '',
     image: card.art === 'newestRelease' ? newestReleaseArt(origin)
       : card.img ? origin + card.img : null,
+    // A picture drawn at share-card size (1200 by 630) unfurls across the whole post.
+    twitter: card.wide ? 'summary_large_image' : null,
     // Self-referencing, land included: a shared LAND link should point at the LAND market,
     // not fold into the Creature one.
     url: origin + canonical + (land ? '?coll=land' : ''),
@@ -11666,6 +11738,8 @@ const META_SLOTS = [
   ['url', /<link rel="canonical" href="[^"]*">/, v => `<link rel="canonical" href="${v}">`],
   ['image', /<meta property="og:image" content="[^"]*">/,
     v => `<meta property="og:image" content="${v}">`],
+  ['twitter', /<meta name="twitter:card" content="[^"]*">/,
+    v => `<meta name="twitter:card" content="${v}">`],
   ['lang', /<html lang="[^"]*">/, v => `<html lang="${v}">`],
 ];
 
@@ -11770,7 +11844,7 @@ async function buildSitemap(origin) {
   // a route that is already listed, and a profile is its holder's to share, not ours.
   const listed = new Set([...out.join('').matchAll(/<loc>([^<]+)<\/loc>/g)].map(m => m[1]));
   for (const route of Object.keys(SECTION_CARDS)) {
-    if (route.startsWith('/profile') || CANONICAL_ALIAS.has(route)) continue;
+    if (route.startsWith('/profile') || CANONICAL_ALIAS.has(route) || SECTION_CARDS[route].unlisted) continue;
     const loc = origin + (route === '/club' ? '/club' : route);
     if (!listed.has(loc)) out.push(urlEntry(loc, null));
     // The LAND market has its own head at the same paths, so it gets its own lines here.
@@ -11905,6 +11979,14 @@ const server = http.createServer((request, response) => {
   if (request.url.startsWith('/api/ballot')) {
     handleBallotApi(request, response).catch(err => {
       console.error('Ballot API error:', err.message);
+      if (!response.headersSent) sendJson(response, 500, { error: 'Something went wrong.' });
+    });
+    return;
+  }
+
+  if (/^\/api\/feedback(?:\?|$)/.test(request.url)) {
+    handleFeedbackApi(request, response).catch(err => {
+      console.error('Feedback API error:', err.message);
       if (!response.headersSent) sendJson(response, 500, { error: 'Something went wrong.' });
     });
     return;

@@ -742,6 +742,12 @@ body { margin: 0; opacity: 0; background: #141317; color: #CCCADC; animation: bo
 </section>
 </main>
 
+<!-- The form for people who were at a club event (js/feedback.js). No nav entry: guests
+     arrive by link, and the module paints the whole page. -->
+<main id="panel-feedback" class="tab-panel" role="region" aria-label="Party feedback" data-i18n-aria="fb.card.t" hidden>
+  <div id="feedback-app"></div>
+</main>
+
 <main id="panel-roadmap" class="tab-panel roadmap-panel" role="region" aria-labelledby="tab-roadmap" hidden>
   <nav class="guide-subnav wrap" role="tablist" aria-label="Roadmap sections" data-i18n-aria="a11y.roadmap.sections">
     <button class="guide-subtab is-active" type="button" role="tab" aria-selected="true" data-subtab="milestones" data-i18n="roadmap.sub.milestones">Milestones</button>

@@ -1619,6 +1619,30 @@ receipt list are published only after the poll closes.
   `$env:POLL_GEN2_OPENS='2026-01-01T00:00:00Z'` to force the poll open, then
   dev-login as a holder and vote. Set `POLL_GEN2_CLOSES` in the past to see results.
 
+## Event feedback (`/feedback`)
+
+A form for people who were at a club event, first used for the New Year's Party of 30
+December 2026. Nothing in the nav points at it: guests get the link.
+
+- **Who may answer**: the event's guest list, one row per Highrise account, in the database
+  (`feedback_guests`). It comes from the world's own join log and never goes in this repo.
+  Sign-in is the same Discord flow as the polls, then the Highrise account behind it has to
+  be on the list. The API only says whether the caller is on it.
+- **Questions** live in [lib/feedback.js](lib/feedback.js): ids, types and dates. The words
+  are in the locales (`fb.q.<question>`, `fb.o.<question>.<option>`, `fb.h.<question>` for a hint).
+- **Dates** are env-driven like the polls: `FEEDBACK_NEWYEAR_OPENS` / `FEEDBACK_NEWYEAR_CLOSES`.
+- **Saving**: the answers go up after each question, so half a form still counts and a
+  guest can stop and come back. One set per account, open to change until the form closes.
+  A skipped question is stored as `null`; one never reached has no key.
+- **The page** is [js/feedback.js](js/feedback.js) (the camera, the card, the string of
+  lights), [js/feedback-slime.js](js/feedback-slime.js) (the slime and its five moods) and
+  [css/feedback.css](css/feedback.css), all loaded only when the page opens. The pictures in
+  `assets/feedback/` are shots of the club world: one wide one, and a close-up for each stop.
+- **API**: `GET /api/feedback` (who's asking, and for a guest the questions and their own
+  answers), `POST /api/feedback` `{ answers, done, lang }`.
+- **Testing locally**: put a Highrise id on the list with `addFeedbackGuests()`, then
+  dev-login with `?hrid=<that id>`.
+
 ## Railway
 
 Railway can deploy this repo directly. The app listens on `process.env.PORT` and serves `index.html`.

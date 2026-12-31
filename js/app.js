@@ -58,7 +58,7 @@ for (const name of ['pushState', 'replaceState']) {
 // link to anything else (a file, an API) is the same in every language and keeps its href.
 const PAGE_ROOTS = new Set(['club', 'announcements', 'council', 'apply', 'polls', 'roadmap',
   'collections', 'guides', 'perks', 'holders', 'market', 'trade', 'profile', 'changelog',
-  'contribute', 'terms', 'privacy']);
+  'contribute', 'terms', 'privacy', 'feedback']);
 // Sign-in and sign-out come back to the page named in ?return=, the vote page when none is
 // named, so that page keeps the tag too.
 const AUTH_LINK = /^\/api\/auth\/(?:discord\/login|logout)$/;
@@ -150,6 +150,10 @@ const { loadMarketplace, rerenderMarketplace, openProfileView, closeProfileView,
   openFundsView, exitFundsView, openTradeTab, exitTradeSubView,
   restoreTradeTitle } = lazy('./marketplace.js');
 const { loadPolls, rerenderPolls } = lazy('./polls.js');
+// Only guests of an event ever open the feedback form, so it loads when it's opened and
+// not with the page like the rest.
+const feedback = name => import('./feedback.js').then(mod => mod[name]())
+  .catch(error => console.error('[app] ./feedback.js did not load.', error));
 const { loadAnnouncements, rerenderAnnouncements, openAnnouncement } = lazy('./announcements.js');
 const { loadGen2, rerenderGen2 } = lazy('./gen2.js');
 const { initGuideDemos, rerenderGuideDemos } = lazy('./guide-demos.js');
@@ -193,6 +197,7 @@ function rerenderAll() {
   rerenderVote();
   rerenderMarketplace();
   rerenderPolls();
+  if (feedbackLoaded) feedback('rerenderFeedback');
   rerenderAnnouncements();
   rerenderGen2();
   rerenderCollections();
@@ -224,6 +229,7 @@ let marketLoaded    = false;
 let changelogLoaded = false;
 let councilLoaded   = false;
 let pollsLoaded     = false;
+let feedbackLoaded  = false;
 let announcementsLoaded = false;
 let tradeLoaded     = false;
 let roadmapLoaded   = false;
@@ -354,6 +360,7 @@ function selectTab(name, updateUrl = true) {
   if (name === 'changelog' && !changelogLoaded) { changelogLoaded = true; loadChangelog(); }
   if (name === 'council'   && !councilLoaded)   { councilLoaded   = true; loadApply(); loadElection(); loadBallot(); loadVote(); }
   if (name === 'polls'     && !pollsLoaded)     { pollsLoaded     = true; loadPolls(); }
+  if (name === 'feedback'  && !feedbackLoaded)  { feedbackLoaded  = true; feedback('loadFeedback'); }
   if (name === 'announcements' && !announcementsLoaded) { announcementsLoaded = true; loadAnnouncements(); }
   if (name === 'trade'     && !tradeLoaded)     { tradeLoaded     = true; loadMarketplace(); }
   // Re-selecting Trade (nav click, or a popstate back to /trade) while its profile
@@ -759,7 +766,7 @@ initRegionPick();
 // and in-page anchors (#terms, #council) still work and get normalized to paths.
 // 'apply' is a legacy alias: the old Apply & Vote tab now lives at /council/vote,
 // and route() rewrites it so bookmarks and old OAuth redirects keep working.
-const ROUTE_TABS = ['club', 'announcements', 'council', 'apply', 'polls', 'roadmap', 'collections', 'guides', 'perks', 'holders', 'market', 'trade', 'profile', 'changelog', 'contribute', 'terms', 'privacy'];
+const ROUTE_TABS = ['club', 'announcements', 'council', 'apply', 'polls', 'roadmap', 'collections', 'guides', 'perks', 'holders', 'market', 'trade', 'profile', 'changelog', 'contribute', 'terms', 'privacy', 'feedback'];
 
 // Codex entity pages hang off Collections: /collections/item/<slug> and friends. They
 // are the reference layer's addresses, so anything that renders one of these links (a
@@ -991,6 +998,7 @@ initI18n().then(() => {
   rerenderHolders();
   rerenderMarketplace();
   rerenderPolls();
+  if (feedbackLoaded) feedback('rerenderFeedback');
   rerenderAnnouncements();
   rerenderGen2();
   rerenderCollections();

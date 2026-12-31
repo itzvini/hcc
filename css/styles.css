@@ -309,6 +309,8 @@ h1 .pop { color: var(--hr-primary); }
   .page-tabs { transition: none; }
 }
 .tab-panel[hidden] { display: none; }
+/* The feedback form is a full page of its own (css/feedback.css): no masthead, no footer. */
+body[data-tab="feedback"] > :is(header, .site-footer) { display: none; }
 .roadmap-panel { padding: 6px 0 10px; }
 
 /* The pill row is wider than the 920px content column `.wrap` sets, so the bar drops
