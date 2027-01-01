@@ -26,7 +26,7 @@ const phone = () => matchMedia('(max-width: 860px)').matches;
 
 const WORLD_URL = 'https://high.rs/world?id=6b2b214d1b0bd0c79abd66a2';
 const VERIFY_URL = 'https://support.highrise.game/en/articles/17758768-what-are-18-verified-only-rooms-and-worlds';
-const HOUR = 3600000, DAY = 24 * HOUR, LEAD = 6 * HOUR, ACCESS = 15 * 60000;
+const HOUR = 3600000, DAY = 24 * HOUR, LEAD = 6 * HOUR, ACCESS = HOUR;
 const NY = 'America/New_York';
 
 // The motion layer, bound late: if it never loads, everything here still works.

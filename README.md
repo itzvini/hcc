@@ -1624,7 +1624,7 @@ receipt list are published only after the poll closes.
 The club world's calendar. Holders ask for a slot, a public draw settles the ones two
 people want, and nobody on the team picks who wins.
 
-**The week** (New York time, four slots a day: 9 AM, 11 AM, 3 PM, 7 PM, two hours each)
+**The week** (New York time, four slots a day: 9 AM, noon, 3 PM, 7 PM, two hours each, with a free hour before every one)
 
 | When | What |
 | --- | --- |
@@ -1676,8 +1676,9 @@ and never take a slot someone asked for. Every refusal and point names a rule.
 - **Privacy**: Highrise ids, Discord ids and wallets stay on the server. Hosts' names are
   public, and the form says so. Who was turned down is told only to them.
 - **Not there yet**: the club world doesn't read the calendar. A moderator adds the host to
-  the club panel's lists when the bot says so, and takes them off after. The 9 AM slot ends as
-  the 11 AM one starts, so the bot also says when to leave 18+ access alone until the change.
+  the club panel's lists when the bot says so, and takes them off after. It says so an
+  hour before the start, so the hosts can test and rehearse, and it tells the hosts too. 18+
+  goes on 15 minutes before, so a rehearsal doesn't shut anyone out of the club.
 - **Testing locally**: run from a folder with no `.env`, with `DEV_LOGIN=1` and
   `EVENTS_OPENS` in the past, then dev-login with `?creatures=2&hrid=<any id>&hrname=<name>`.
 

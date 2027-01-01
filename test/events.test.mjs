@@ -52,7 +52,8 @@ test('a week has 28 slots, none of them overlapping, clock change or not', () =>
   }
   assert.equal(R.slotAt('2027-02-30-1'), null);
   assert.equal(R.slotAt('2026-01-21-4'), null);
-  assert.deepEqual([0, 1, 2, 3].map(i => (R.slotAt(`2026-01-21-${i}`).startsAt - R.nyTime('2026-01-21', 0)) / HOUR), [9, 11, 15, 19]);
+  assert.deepEqual([0, 1, 2, 3].map(i => (R.slotAt(`2026-01-21-${i}`).startsAt - R.nyTime('2026-01-21', 0)) / HOUR), [9, 12, 15, 19]);
+  assert.ok(R.SLOT_STARTS.every((h, i, all) => !i || h - all[i - 1] - R.SLOT_HOURS >= R.PASS_MINUTES / 60)); // room to rehearse before each
 });
 
 test('with no week asked for, the page gets this week, and knows there is a next one', async () => {
@@ -489,34 +490,51 @@ test('each message goes out once, and a late one not at all', async () => {
   await c.go(T.draws + 20 * MIN);
   assert.equal((await c.out('won')).length, 0);
   const start = T.starts + 9 * HOUR;
+  await c.go(start - 61 * MIN);
+  assert.equal((await c.out('door')).length, 0);
+  await c.go(start - 59 * MIN);                  // the rehearsal: the tools open and the host hears it, 18+ waits
+  assert.equal((await c.out('door')).length, 1);
+  assert.deepEqual((await c.out('access')).map(o => [o.to, o.payload.event.name]), [['dm:d-luna', 'Luna night']]);
+  assert.equal((await c.out('adult')).length, 0);
+  assert.equal((await c.out('soon')).length, 0);
   await c.go(start - 20 * MIN);
   assert.equal((await c.out('soon')).length, 1);
-  assert.equal((await c.out('door')).length, 0);
+  assert.equal((await c.out('access')).length, 1);
   await c.go(start - 14 * MIN);
-  assert.equal((await c.out('door')).length, 1);
+  assert.equal((await c.out('adult')).length, 1);
   await c.go(start + MIN);
   assert.equal((await c.out('soon')).length, 0); // never told in time, so never told
   await c.go(start + 2 * HOUR + MIN);
   assert.equal((await c.out('close')).length, 1);
 });
 
-test('when one event follows another, the moderators hear about both', async () => {
+test('when the team\'s own date runs up to an event, the moderators and the host hear about it', async () => {
+  const c = club(), day = '2026-02-19', noon = R.nyTime(day, 12), week = R.weekTimes('2026-02-16');
+  await c.ev.bot({ action: 'staff', kind: 'club', name: 'Goo Night', startsAt: noon, hours: 3, council: true, by: '1' });
+  c.time = week.opens + HOUR;
+  await c.ok(await c.ask('Moss', `${day}-2`, { explicit: true }));      // 3 PM, as Goo Night ends
+  await c.go(week.closes); await c.go(week.draws + 10 * MIN);
+  const cue = async kind => (await c.out(kind)).find(o => o.payload.event.host?.name === 'Moss')?.payload;
+  await c.go(noon + 2 * HOUR + MIN);
+  assert.equal((await cue('door')).before.name, 'Goo Night');
+  assert.equal((await cue('access')).before.name, 'Goo Night');
+  await c.go(noon + 3 * HOUR - 10 * MIN);
+  assert.equal((await cue('adult')).before.name, 'Goo Night');
+  await c.go(noon + 5 * HOUR + MIN);
+  assert.equal((await cue('close')).after, null);
+});
+
+test('nobody is called to rehearse an event that was never approved', async () => {
   const c = club();
-  await c.ask('Luna', `${WEEK}-0`);
-  await c.ask('Moss', `${WEEK}-1`, { explicit: true });
-  await c.ask('Tiny', `${WEEK}-2`);
+  const e = await c.ask('Luna', `${WEEK}-0`);
   await c.go(T.closes); await c.go(T.draws + 10 * MIN);
-  const cue = async (kind, name) => (await c.out(kind)).find(o => o.payload.event.host.name === name)?.payload;
-  await c.go(T.starts + 9 * HOUR - 10 * MIN);
-  assert.equal((await cue('door', 'Luna')).before, null);
-  await c.go(T.starts + 11 * HOUR - 10 * MIN);          // Luna's still on, and Moss needs 18+
-  assert.equal((await cue('door', 'Moss')).before.host.name, 'Luna');
-  await c.go(T.starts + 11 * HOUR + MIN);
-  assert.equal((await cue('close', 'Luna')).after.explicit, true);
-  await c.go(T.starts + 13 * HOUR + MIN);               // two hours with nobody
-  assert.equal((await cue('close', 'Moss')).after, null);
-  await c.go(T.starts + 15 * HOUR - 10 * MIN);
-  assert.equal((await cue('door', 'Tiny')).before, null);
+  const start = T.starts + 9 * HOUR;
+  await c.go(start - 50 * MIN);
+  assert.equal((await c.out('door')).length, 1);          // the moderators are, to answer it
+  assert.equal((await c.out('access')).length, 0);
+  await c.ok(e);
+  await c.go(start - 40 * MIN);
+  assert.equal((await c.out('access')).length, 1);
 });
 
 test('nothing private reaches the page', async () => {
