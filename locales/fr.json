@@ -2990,6 +2990,7 @@
   "ev.np.p": "Tu ne peux pas en donner, même de ta poche. Seuls les Club Nights et les grands événements ont des prix, et c'est le club qui les offre.",
   "ev.rule.5.t": "Pas de prix de ta poche",
   "ev.rule.5.p": "Ne donne et ne promets ni gold, ni objets, ni Creatures, ni rien d'autre. Ton événement peut avoir un gagnant, mais pas de prix.",
+  "ev.w.then": "Semaine d'après",
   "ev.v.cal": "Agenda",
   "ev.v.host": "Organiser",
   "ev.v.yours": "Les tiens",

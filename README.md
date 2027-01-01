@@ -1628,7 +1628,7 @@ people want, and nobody on the team picks who wins.
 
 | When | What |
 | --- | --- |
-| Monday 00:00 | Requests open for the next week. One a person; being early wins nothing. The very first week opens at `EVENTS_OPENS`. |
+| Monday 00:00 | Requests open for the next week. One a person; being early wins nothing. The first draw's week opens at `EVENTS_OPENS`, and so do the days before it: those are too close for a draw, so they're first come, first served. |
 | Thursday 12:00 | Requests close and the list goes public. A moderator may turn one down only by naming a host rule. |
 | Thursday 18:00 | The draw. Whoever hosted least in 60 days goes first; a number breaks ties. |
 | Until Friday 18:00 | People who lost pick first from what's left. |

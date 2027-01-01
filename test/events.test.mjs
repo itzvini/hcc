@@ -63,24 +63,37 @@ test('with no week asked for, the page gets this week, and knows there is a next
   assert.equal((await c.see(null, v.last)).phase, 'asking');
 });
 
-test('the first week always leaves a day to ask', () => {
-  assert.equal(R.firstWeek(OPENS), WEEK);
-  assert.equal(R.firstWeek(at('2026-01-14T10:00:00Z')), WEEK);               // a Wednesday morning
-  assert.equal(R.firstWeek(at('2026-01-15T10:00:00Z')), '2026-01-26');       // hours before the close
+test('the first draw always leaves a day to ask', () => {
+  assert.equal(R.firstDraw(OPENS), WEEK);
+  assert.equal(R.firstDraw(at('2026-01-14T10:00:00Z')), WEEK);               // a Wednesday morning
+  assert.equal(R.firstDraw(at('2026-01-15T10:00:00Z')), '2026-01-26');       // hours before the close
 });
 
-test('the first week takes requests from the moment the calendar opens', async () => {
-  const friday = at('2026-01-09T20:00:00Z');         // the week's own Monday is three days away
+test('everything up to the first draw opens with the calendar', async () => {
+  const friday = at('2026-01-09T20:00:00Z');         // the first draw is for the week after next
   const c = club({ opensAt: friday });
   c.time = friday - MIN;
+  assert.deepEqual((await c.see(null, null)).live, [WEEK]);
   await fails(c.ask('Luna', `${WEEK}-0`), 'soon');
+  await fails(c.ask('Luna', '2026-01-11-0'), 'soon');
   c.time = friday;
-  assert.equal(R.firstWeek(friday), WEEK);
+  assert.equal(R.firstDraw(friday), WEEK);
   const v = await c.see(null, null);
-  assert.deepEqual([v.week, v.phase, v.times.opens, v.last], [WEEK, 'asking', friday, WEEK]);
+  assert.deepEqual([v.week, v.phase, v.times.opens, v.live], ['2026-01-05', 'free', friday, ['2026-01-05', '2026-01-12', WEEK]]);
+  assert.equal(v.slots.filter(s => s.takes).length, 8);         // Saturday and Sunday: today is over or too close
+  assert.equal((await c.see(null, WEEK)).phase, 'asking');
+  // The days before the first draw are first come, first served, and have no draw at all.
+  await fails(c.ask('Tiny', '2026-01-09-3'), 'late');
+  assert.equal((await c.ask('Tiny', '2026-01-10-0')).status, 'booked');
+  await fails(c.ask('Grub', '2026-01-10-0'), 'taken');
+  assert.equal((await c.ask('Grub', '2026-01-13-1')).status, 'booked');
   assert.equal((await c.ask('Luna', `${WEEK}-0`)).status, 'asked');
   await fails(c.ask('Moss', '2026-01-26-0'), 'week'); // the one after still waits for its Monday
   assert.equal(R.asksFrom('2026-01-26', friday), R.nyTime(WEEK, 0));
+  await c.go(at('2026-01-12T06:00:00Z'));             // from Monday it's this week and the next, as always
+  assert.deepEqual((await c.see(null, null)).live, ['2026-01-12', WEEK]);
+  assert.equal((await c.out('draw')).length, 0);
+  assert.equal((await c.out('list')).length, 0);
 });
 
 test('a week goes through its phases', () => {

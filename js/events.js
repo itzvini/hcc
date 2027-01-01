@@ -111,7 +111,8 @@ function until(ms) {
 
 /* ---------------------------------------------------------------- what the reader can do */
 
-const liveWeeks = () => [weeks[data.here], weeks[data.last]].filter((w, i, all) => w && all.indexOf(w) === i);
+const liveWeeks = () => data.live.map(w => weeks[w]).filter(Boolean);
+const weekName = w => t(w.week === data.here ? 'ev.w.here' : w.week === plusWeek(data.here, 1) ? 'ev.w.next' : w.week > data.here ? 'ev.w.then' : 'ev.a.prev');
 const findSlot = id => { const w = id && liveWeeks().find(x => x.slots.some(s => s.slot === id)); return w ? { w, s: w.slots.find(s => s.slot === id) } : null; };
 const mine = () => data.mine?.events || [];
 const mineOn = slot => mine().find(e => !e.invited && e.slot === slot && ['asked', 'booked', 'missed', 'stopped'].includes(e.status));
@@ -157,12 +158,12 @@ function hostStop() {
   const free = all.flatMap(w => w.slots.filter(s => s.takes).map(s => slotBlock(w, s)));
   return free.length && free.every(Boolean) ? { text: free[0], yours: true } : null;
 }
-// The week the first question opens on: the one that takes requests, or has room.
+// The week the first question opens on: the one that takes requests, or has room. At the
+// opening there are weeks before the first draw, and the nearest one with room comes first.
 function askWeek() {
-  const last = weeks[data.last], here = weeks[data.here];
-  if (!last || !here) return data.here;
-  if (last.phase === 'asking' || secondWeek() === last) return last.week;
-  return here.slots.some(s => can(here, s)) ? here.week : last.week;
+  const all = liveWeeks(), last = all.at(-1), room = all.find(w => w.slots.some(s => can(w, s)));
+  if (all.length < 3 && last && (last.phase === 'asking' || secondWeek() === last)) return last.week;
+  return (room || last)?.week || data.here;
 }
 
 // A code from the server, in words.
@@ -254,8 +255,7 @@ function weekHtml(at) {
   const all = liveWeeks(), shown = weeks[at];
   if (shown && !all.includes(shown)) all.unshift(shown);      // a past week, from an old link
   if (all.length < 2) return `<strong class="ev-week-one">${esc(dates(all[0]))}</strong>`;
-  const name = w => t(w.week === data.here ? 'ev.w.here' : w.week === data.last ? 'ev.w.next' : 'ev.a.prev');
-  return `<div class="ev-week" role="group" aria-label="${tx('ev.a.cal')}">${all.map(w => `<button type="button" data-week="${esc(w.week)}" aria-pressed="${w.week === at}"><b>${esc(name(w))}</b><span>${esc(dates(w))}</span></button>`).join('')}</div>`;
+  return `<div class="ev-week" role="group" aria-label="${tx('ev.a.cal')}">${all.map(w => `<button type="button" data-week="${esc(w.week)}" aria-pressed="${w.week === at}"><b>${esc(weekName(w))}</b><span>${esc(dates(w))}</span></button>`).join('')}</div>`;
 }
 
 // One slot. On a phone its own time shows; on a wide screen the row's label has it.
@@ -547,7 +547,7 @@ function howSheet() {
   const here = { soon: -1, asking: 0, list: 1, second: 2, free: 3 }[w.phase], times = w.times;
   const when = { ask: times.closes, draw: times.draws, second: times.free };
   return `${sheetHead(tx('ev.hw.h'))}<p>${tx('ev.lead')}</p>
-    <p class="ev-cap ev-hw-week">${data.last !== data.here ? `${tx(w.week === data.here ? 'ev.w.here' : 'ev.w.next')}, ` : ''}${esc(dates(w))}</p>
+    <p class="ev-cap ev-hw-week">${data.last !== data.here ? `${esc(weekName(w))}, ` : ''}${esc(dates(w))}</p>
     <ol class="ev-line-up">${['ask', 'draw', 'second', 'free'].map((k, i) => `<li class="${i < here ? 'is-done' : i === here ? 'is-here' : ''}" ${i === here ? 'aria-current="step"' : ''} style="--i:${i}"><b>${tx(`ev.hw.${k}.t`)}</b><p>${esc(up(say(`ev.hw.${k}.p`, { when: when[k] ? long(when[k]) : '' })))}</p></li>`).join('')}</ol>
     <p class="ev-small">${tx('ev.hw.who')} ${tx('ev.hw.council')}</p>
     <div class="ev-row-act">${w.draw ? openBtn('draw', w.draw.drawnAt ? 'ev.dr.a' : 'ev.dr.a.list', 'ev-btn', w.week) : ''}${openBtn('rules', 'ev.f.rules.a', 'ev-btn')}</div>`;
@@ -731,7 +731,7 @@ async function fetchWeek(at) {
 async function fetchAll(asked) {
   const one = await fetchWeek(asked);
   if (!one) return null;
-  const more = [one.here, one.last].filter((w, i, all) => w !== one.week && all.indexOf(w) === i);
+  const more = one.live.filter(w => w !== one.week);
   const got = await Promise.all(more.map(fetchWeek));
   if (got.some(w => !w)) return null;
   return got.pop() || one;
