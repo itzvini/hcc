@@ -1619,6 +1619,58 @@ receipt list are published only after the poll closes.
   `$env:POLL_GEN2_OPENS='2026-01-01T00:00:00Z'` to force the poll open, then
   dev-login as a holder and vote. Set `POLL_GEN2_CLOSES` in the past to see results.
 
+## Club events (`/events`)
+
+The club world's calendar. Holders ask for a slot, a public draw settles the ones two
+people want, and nobody on the team picks who wins.
+
+**The week** (New York time, four slots a day: 9 AM, 11 AM, 3 PM, 7 PM, two hours each)
+
+| When | What |
+| --- | --- |
+| Monday 00:00 | Requests open for the next week. One a person; being early wins nothing. The very first week opens at `EVENTS_OPENS`. |
+| Thursday 12:00 | Requests close and the list goes public. A moderator may turn one down only by naming a host rule. |
+| Thursday 18:00 | The draw. Whoever hosted least in 60 days goes first; a number breaks ties. |
+| Until Friday 18:00 | People who lost pick first from what's left. |
+| After that | First come, first served, until six hours before a slot. |
+
+**The number** is `sha256(block hash + ":" + request id)`, its first 12 hex digits, modulo a
+million. The block is Ethereum's first at or after 18:00, and we wait for 32 more on top of
+it. The list is public six hours before that block exists, so nobody can know the numbers
+ahead and anyone can work them out after. If no node answers, the draw waits.
+
+**Fair by rule**: one event a person in 14 days, co-hosts included. A request counts as its
+most active person, so a group can't take turns. The team's own dates go up 30 days ahead
+and never take a slot someone asked for. Every refusal and point names a rule.
+
+- **Rules** live in [lib/events.js](lib/events.js) (no storage, no network), the flow in
+  [lib/events-service.js](lib/events-service.js), and storage in
+  [lib/events-store.js](lib/events-store.js): five `club_event*` tables, or memory without a
+  database. `npm test` covers all three.
+- **The page** is [js/events.js](js/events.js) and [css/events.css](css/events.css), loaded
+  when it opens. It is four short screens with an address each: `/events` (the calendar),
+  `/events/host` (when, what, name, send: one question at a time), `/events/yours` and
+  `/events/rules`. One event, the draw and how it works open in a sheet over them. Answers
+  typed so far stay in the browser tab through a sign-in or a reload. Times show in the
+  reader's own clock.
+- **Settings**: `EVENTS_OPENS`, the moment requests start (an ISO time). Without it the page
+  says "soon" and takes nothing. `EVENTS_BOT_SECRET` signs the bot's calls; without it the
+  bot's address answers 503.
+- **API**: `GET /api/events?week=` , `POST /api/events/request`, `/withdraw` and `/cohost`.
+  A refusal comes back as a `code`, and the page has the words (`ev.err.*`, `ev.x.*`).
+- **The Discord bot** sends every message and holds nothing. Once a minute it calls
+  `POST /api/events/bot` with `{ action: 'pull' }`: it says who is muted or banned, gets what
+  to send, and then says what went out. Calls carry `X-HCC-Timestamp` (seconds) and
+  `X-HCC-Signature: sha256=` the HMAC of `timestamp + "." + body`; one older than five
+  minutes is refused. The other actions are at the end of the service file.
+- **Privacy**: Highrise ids, Discord ids and wallets stay on the server. Hosts' names are
+  public, and the form says so. Who was turned down is told only to them.
+- **Not there yet**: the club world doesn't read the calendar. A moderator adds the host to
+  the club panel's lists when the bot says so, and takes them off after. The 9 AM slot ends as
+  the 11 AM one starts, so the bot also says when to leave 18+ access alone until the change.
+- **Testing locally**: run from a folder with no `.env`, with `DEV_LOGIN=1` and
+  `EVENTS_OPENS` in the past, then dev-login with `?creatures=2&hrid=<any id>&hrname=<name>`.
+
 ## Event feedback (`/feedback`)
 
 A form for people who were at a club event, first used for the New Year's Party of 30

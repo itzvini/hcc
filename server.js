@@ -41,6 +41,8 @@ const { englishOf, englishOfAll } = require('./lib/candidate-english');
 const { PROPOSITIONS, PROPOSITION_IDS } = require('./lib/propositions');
 const { POLLS, pollStatus, publicRefs } = require('./lib/polls');
 const { FORMS, formStatus, cleanAnswers } = require('./lib/feedback');
+const eventsStore = require('./lib/events-store');
+const { createEvents, EventError } = require('./lib/events-service');
 const annTranslate = require('./lib/announcement-translate'); // posts in the site's other languages
 
 // Treat common truthy spellings (1/true/yes/on, case- and whitespace-insensitive) as
@@ -52,6 +54,7 @@ const envFlag = v => /^(1|true|yes|on)$/i.test(String(v ?? '').trim());
 // on a fresh one it is the difference between the first market rebuild finding its history
 // and finding nothing.
 const dbReady = db.init()
+  .then(() => eventsStore.init(db.pgPool()))
   .then(() => db.recordEvent({ event: 'system.startup', detail: { election: ELECTION_ID, applicationsOpen: isApplicationsOpen(), usingPostgres: db.usingPostgres } }))
   .catch(err => console.error('DB init failed:', err.message));
 
@@ -102,6 +105,13 @@ const ANNOUNCEMENTS_INGEST_SECRET = process.env.ANNOUNCEMENTS_INGEST_SECRET || '
 // one card (read-time only — the rows stay individual). The window is generous vs. how
 // far apart distinct announcements land (hours/days) but tight enough not to merge them.
 const ANNOUNCEMENTS_GROUP_WINDOW_MS = Math.max(0, Number(process.env.ANNOUNCEMENTS_GROUP_WINDOW_MIN || 5)) * 60 * 1000;
+
+// --- Club events (lib/events.js) ---
+// EVENTS_OPENS is the moment requests start, e.g. 2026-01-12T05:00:00Z. Without it the page
+// says "soon" and takes nothing. EVENTS_BOT_SECRET signs the bot's calls to
+// /api/events/bot; without it that address answers 503, so nothing unsigned ever gets in.
+const EVENTS_OPENS = Number.isFinite(Date.parse(process.env.EVENTS_OPENS || '')) ? Date.parse(process.env.EVENTS_OPENS) : null;
+const EVENTS_BOT_SECRET = process.env.EVENTS_BOT_SECRET || '';
 
 // --- Holder stats ---
 const CREATURE_HOLDERS_URL    = 'https://explorer.immutable.com/api/v2/tokens/0xCf44b1cBC959295bbBb49935B1b339cC0AA77cdA/holders';
@@ -8114,7 +8124,7 @@ function rateLimited(key, max, windowMs) {
 // remembers which one started the flow in a short-lived cookie — allowlisted paths
 // only, so a crafted link can never turn the callback into an open redirect.
 const RETURN_COOKIE = 'hcc_return';
-const RETURN_PATHS = new Set(['/council/vote', '/polls', '/trade', '/feedback']);
+const RETURN_PATHS = new Set(['/council/vote', '/polls', '/trade', '/feedback', '/events', '/events/host', '/events/yours']);
 // Validate an untrusted return target against the allowlist; anything else falls back
 // to the Council vote page. Shared by login (reads it from the round-trip cookie) and
 // logout (reads it straight from the ?return= query param).
@@ -10698,6 +10708,117 @@ async function handleFeedbackApi(request, response) {
   sendJson(response, 405, { error: 'Method not allowed.' });
 }
 
+// /api/events: the club's calendar (rules in lib/events.js, flow in lib/events-service.js).
+//   GET  ?week=2026-01-19        the week's slots and, once it's closed, its draw in the open.
+//                                Signed in: your own requests, invitations and standing too.
+//   POST /request { slot, type, name, cohosts, explicit, rules }
+//   POST /withdraw { id }        takes a request out of the draw, or cancels a booking.
+//   POST /cohost { id, yes }     a co-host's answer.
+//   POST /bot { action, … }      the Discord bot only, signed (see eventsBotCall).
+// PRIVACY: Highrise ids, Discord ids and wallets stay here. Names of hosts are public, as
+// the form says. Who was turned down is told only to them.
+const events = createEvents({
+  store: eventsStore.createStore(() => db.pgPool()),
+  opensAt: EVENTS_OPENS,
+  findPerson: auth.findHighriseUser,
+  blockAfter: ethRpcLib.firstBlockAfter,
+  // null when nobody could say: a node that's down never turns a host away.
+  isHolder: async wallet => {
+    const h = await getWalletHoldings(wallet);
+    return h.holdersAvailable ? h.creatureCount + h.landCount > 0 : null;
+  },
+  audit: (event, discordId, detail) => db.recordEvent({ event, discordId, detail }),
+});
+
+// Who the session is, for an event. `hr` is null without a linked Highrise account.
+async function eventPerson(session, sid) {
+  const elig = await refreshEligibility(session, sid);
+  return {
+    hr: await sessionHighriseId(session),
+    discord: session.discord_id,
+    name: session.profile?.highriseName || session.profile?.serverName || session.profile?.username || 'Someone',
+    icon: safeIconUrl(session.profile?.highriseIcon),
+    wallet: elig.ethWallet || null,
+    holder: !!elig.holdsNow,
+    holdersAvailable: !!elig.holdersAvailable,
+  };
+}
+
+async function handleEventsApi(request, response, url) {
+  const { pathname } = url;
+  if (pathname === '/api/events/bot' && request.method === 'POST') { await eventsBotCall(request, response); return; }
+
+  const sid = auth.parseCookies(request)[auth.SESSION_COOKIE];
+  const session = await db.getSession(sid);
+
+  if (pathname === '/api/events' && request.method === 'GET') {
+    const person = session ? await eventPerson(session, sid) : null;
+    const data = await events.view(person?.hr ? person : null, url.searchParams.get('week'));
+    sendJson(response, 200, {
+      viewer: session
+        ? { authenticated: true, profile: { ...publicProfile(session.profile), name: person.name }, linked: !!person.hr, holder: person.holder, holdersAvailable: person.holdersAvailable }
+        : { authenticated: false },
+      ...data,
+    });
+    return;
+  }
+
+  const does = { '/api/events/request': 'request', '/api/events/withdraw': 'withdraw', '/api/events/cohost': 'answer' }[pathname];
+  if (!does) { sendJson(response, 404, { error: 'Not found' }); return; }
+  if (request.method !== 'POST') { sendJson(response, 405, { error: 'Method not allowed.' }); return; }
+  if (!session) { sendJson(response, 401, { error: 'Sign in first.', code: 'signin' }); return; }
+  const wait = rateLimited(`events:${session.discord_id}`, 40, 60 * 60 * 1000);
+  if (wait) { sendJson(response, 429, { error: 'Too many requests. Try again shortly.', code: 'slow' }, { 'Retry-After': String(wait) }); return; }
+  let body;
+  try { body = await readJsonBody(request, 4 * 1024); }
+  catch (err) { sendJson(response, err.statusCode || 400, { error: err.message }); return; }
+  const person = await eventPerson(session, sid);
+  try {
+    const result = does === 'request' ? await events.request(person, body)
+      : does === 'withdraw' ? await events.withdraw(person, body?.id)
+        : await events.answer(person, body?.id, body?.yes === true);
+    sendJson(response, 200, { ok: true, result });
+  } catch (err) {
+    if (!(err instanceof EventError)) throw err;
+    sendJson(response, err.status, { error: err.code, code: err.code, ...err.extra });
+  }
+}
+
+// The bot's one address. The signature covers the time and the body, and a call older than
+// five minutes is refused, so a captured one can't be sent again later.
+async function eventsBotCall(request, response) {
+  if (!EVENTS_BOT_SECRET) { sendJson(response, 503, { error: 'Club events aren\'t connected to the bot.' }); return; }
+  let raw;
+  try { raw = await readRawBody(request, 256 * 1024); }
+  catch (err) { sendJson(response, err.statusCode || 400, { error: err.message }); return; }
+  const at = String(request.headers['x-hcc-timestamp'] || '');
+  const given = String(request.headers['x-hcc-signature'] || '').trim().replace(/^sha256=/i, '');
+  const expected = crypto.createHmac('sha256', EVENTS_BOT_SECRET).update(`${at}.`).update(raw).digest('hex');
+  if (!/^\d{9,11}$/.test(at) || Math.abs(Date.now() / 1000 - Number(at)) > 300 || !safeEqualHex(given, expected)) {
+    sendJson(response, 401, { error: 'Invalid signature.' });
+    return;
+  }
+  let body;
+  try { body = JSON.parse(raw.toString('utf8')); }
+  catch { sendJson(response, 400, { error: 'Invalid JSON.' }); return; }
+  try { sendJson(response, 200, { ok: true, ...(await events.bot(body)) }); }
+  catch (err) {
+    if (!(err instanceof EventError)) throw err;
+    sendJson(response, err.status, { ok: false, code: err.code, ...err.extra });
+  }
+}
+
+// The draw, the reminders and the rest of the calendar's clock.
+let eventsTicking = false;
+async function tickEvents() {
+  if (eventsTicking) return;
+  eventsTicking = true;
+  try { await events.tick(); }
+  catch (err) { console.error('[events] tick failed:', err.message); }
+  finally { eventsTicking = false; }
+}
+if (EVENTS_OPENS !== null) dbReady.then(() => { tickEvents(); setInterval(tickEvents, 30 * 1000).unref(); });
+
 // The Highrise account behind a session. The sign-in stores it; a session from before
 // that, or one whose account was linked since, asks Highrise again, at most once in ten
 // minutes per person.
@@ -10937,7 +11058,7 @@ const gzipCache = new Map(); // filePath → { etag, body } — one gzipped copy
 // router in js/app.js opens the matching tab from location.pathname. 'apply' is a
 // legacy alias — the old Apply & Vote tab now lives at /council/vote and the client
 // router rewrites it — kept so bookmarks and old OAuth redirects keep working.
-const TAB_ROUTES = new Set(['club', 'announcements', 'council', 'apply', 'polls', 'feedback', 'roadmap', 'collections', 'guides', 'perks',
+const TAB_ROUTES = new Set(['club', 'announcements', 'events', 'council', 'apply', 'polls', 'feedback', 'roadmap', 'collections', 'guides', 'perks',
   'holders', 'market', 'trade', 'profile', 'changelog', 'contribute', 'terms', 'privacy']);
 // Language tags: /pt/trade is /trade in Portuguese, and an address with no tag is English.
 // The tag is the language for everyone who opens the link, so a page can be shared in the
@@ -11363,6 +11484,7 @@ const SECTION_CARDS = {
     d: "See where the election stands, then sign in with Discord to check whether you can vote and which seat you can run for, match yourself to the candidates, and cast your ballot.",
   },
   "/polls": { tk: "polls.h2", dk: "polls.lead" },
+  "/events": { tk: "ev.h2", dk: "ev.lead", img: "/assets/events/card.jpg", wide: true },
   // Reached by the link its guests get, so it has a card of its own but stays out of the
   // site search and the sitemap.
   "/feedback": { tk: "fb.card.t", dk: "fb.card.d", img: "/assets/feedback/card.jpg", wide: true, unlisted: true },
@@ -11987,6 +12109,16 @@ const server = http.createServer((request, response) => {
   if (/^\/api\/feedback(?:\?|$)/.test(request.url)) {
     handleFeedbackApi(request, response).catch(err => {
       console.error('Feedback API error:', err.message);
+      if (!response.headersSent) sendJson(response, 500, { error: 'Something went wrong.' });
+    });
+    return;
+  }
+
+  if (/^\/api\/events(?:[/?]|$)/.test(request.url)) {
+    const url = parseRequestUrl(request);
+    if (!url) { sendJson(response, 400, { error: 'Bad request.' }); return; }
+    handleEventsApi(request, response, url).catch(err => {
+      console.error('Events API error:', err.message);
       if (!response.headersSent) sendJson(response, 500, { error: 'Something went wrong.' });
     });
     return;

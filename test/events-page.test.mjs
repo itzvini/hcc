@@ -1,0 +1,54 @@
+// The events page's words: every key the page asks for exists in every language, says the
+// same things, and has no dash used as a connector.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+const require = createRequire(import.meta.url);
+const R = require('../lib/events.js');
+
+const read = path => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
+const LANGS = ['en', 'pt', 'es', 'ru', 'fr', 'de', 'tr'];
+const words = Object.fromEntries(LANGS.map(l => [l, JSON.parse(read(`locales/${l}.json`))]));
+const page = read('js/events.js');
+
+// Keys written out in the page, and the ones it builds from a code.
+const plain = [...page.matchAll(/['"`]((?:ev|apply|skel|nav)\.[a-z0-9.]*[a-z0-9])['"`]/gi)].map(m => m[1]);
+const range = n => Array.from({ length: n }, (_, i) => i + 1);
+const built = [
+  ...[...Object.keys(R.TYPES), ...Object.keys(R.STAFF_KINDS)].map(k => `ev.t.${k}`),
+  ...['screen', 'deck', 'voice', 'quiz', 'vote'].map(k => `ev.tool.${k}`),
+  ...range(R.RULES).flatMap(n => [`ev.rule.${n}.t`, `ev.rule.${n}.p`]),
+  ...range(4).map(n => `ev.pt.${n}`),
+  ...['cal', 'host', 'yours', 'rules'].map(k => `ev.v.${k}`),
+  ...['ask', 'draw', 'second', 'free'].flatMap(k => [`ev.hw.${k}.t`, `ev.hw.${k}.p`]),
+  ...Object.keys(R.TYPES).map(k => `ev.ty.${k}`),
+  ...['free', 'past'].map(k => `ev.ph.${k}`),
+  ...['points', 'pending', 'muted', 'banned'].map(k => `ev.b.${k}`),
+  ...['signin', 'link', 'holder', 'yours'].flatMap(k => [`ev.g.${k}.h`, `ev.g.${k}.p`]),
+  ...['name', 'cohosts', 'nobody', 'self', 'taken', 'gone', 'slow', 'rules'].map(k => `ev.err.${k}`),
+  ...['only', 'draw', 'second', 'first'].map(k => `ev.how.${k}`),
+  ...['yes', 'no', 'asked'].map(k => `ev.m.co.${k}`),
+  ...['holder', 'rest'].map(k => `ev.m.re.${k}`),
+  ...['missed', 'stopped'].map(k => `ev.st.${k}`),
+  ...['late', 'one'].map(k => `ev.x.${k}`),
+  ...['yes', 'no'].map(k => `ev.ok.${k}`),
+];
+const keys = [...new Set([...plain, ...built])];
+const holes = s => [...s.matchAll(/\{\w+\}/g)].map(m => m[0]).sort();
+
+test('every word on the events page exists in all seven languages', () => {
+  for (const lang of LANGS) {
+    const missing = keys.filter(k => !words[lang][k]);
+    assert.deepEqual(missing, [], `${lang} is missing`);
+    for (const k of keys) assert.deepEqual(holes(words[lang][k]), holes(words.en[k]), `${lang} ${k}`);
+  }
+});
+
+test('no unused events words, and no dashes between clauses', () => {
+  const unused = Object.keys(words.en).filter(k => k.startsWith('ev.') && !keys.includes(k));
+  assert.deepEqual(unused, []);
+  for (const lang of LANGS) {
+    for (const k of Object.keys(words[lang]).filter(k => k.startsWith('ev.'))) assert.doesNotMatch(words[lang][k], /—|\s[–-]\s/, `${lang} ${k}`);
+  }
+});

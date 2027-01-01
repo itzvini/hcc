@@ -68,6 +68,10 @@ body { margin: 0; opacity: 0; background: #141317; color: #CCCADC; animation: bo
           <button class="nav-link" type="button" id="tab-announcements" aria-controls="panel-announcements" data-tab="announcements" data-i18n="nav.announcements">Announcements</button>
         </li>
 
+        <li>
+          <button class="nav-link" type="button" id="tab-events" aria-controls="panel-events" data-tab="events" data-i18n="nav.events">Events</button>
+        </li>
+
         <li class="nav-group">
           <button class="nav-trigger" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="menu-council" data-i18n="nav.governance">Governance</button>
           <div class="nav-dropdown" id="menu-council">
@@ -740,6 +744,11 @@ body { margin: 0; opacity: 0; background: #141317; color: #CCCADC; animation: bo
 
   <p class="apply-fineprint" data-i18n="polls.fineprint">We only read your Discord identity and your linked wallet's public holdings. Individual votes stay private. Only totals are published, after the poll closes.</p>
 </section>
+</main>
+
+<!-- The club world's calendar (js/events.js). The module paints the whole page. -->
+<main id="panel-events" class="tab-panel" role="region" aria-labelledby="tab-events" hidden>
+  <div id="events-app"></div>
 </main>
 
 <!-- The form for people who were at a club event (js/feedback.js). No nav entry: guests

@@ -82,6 +82,7 @@ function pageIndex() {
 const SECTION_KEY = {
   club: 'nav.club',
   announcements: 'nav.announcements',
+  events: 'nav.events',
   council: 'nav.governance',
   polls: 'nav.polls',
   roadmap: 'nav.roadmap',

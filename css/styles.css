@@ -311,6 +311,8 @@ h1 .pop { color: var(--hr-primary); }
 .tab-panel[hidden] { display: none; }
 /* The feedback form is a full page of its own (css/feedback.css): no masthead, no footer. */
 body[data-tab="feedback"] > :is(header, .site-footer) { display: none; }
+/* The events page fits its screens to the window, so it starts right under the nav. */
+body[data-tab="events"] > header { display: none; }
 .roadmap-panel { padding: 6px 0 10px; }
 
 /* The pill row is wider than the 920px content column `.wrap` sets, so the bar drops
@@ -459,6 +461,10 @@ body[data-tab="feedback"] > :is(header, .site-footer) { display: none; }
   .nav-logo, .nav-link, .nav-trigger, .nav-trigger::after, .nav-dropdown { transition: none; }
   .nav-logo:hover, .nav-link:active, .nav-trigger:active { transform: none; }
 }
+
+/* Nine pills, the language picker and search only just fit a small laptop: in German and
+   Turkish the row needs 1210px with the club name on it. The mark alone stands in there. */
+@media (min-width: 1151px) and (max-width: 1230px) { .nav-logo-word { display: none; } }
 
 /* ---------- MOBILE NAV (hamburger + drop-down sheet) ---------- */
 /* 1060px, not 880: the desktop nav is one row of eight pills plus the language
