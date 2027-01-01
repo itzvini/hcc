@@ -57,7 +57,7 @@ const typeName = e => t(`ev.t.${look(e)}`);
 const shown = e => e.name || typeName(e);
 
 const STEPS = ['when', 'what', 'name', 'plan', 'send'];
-const PLAN = [20, 600], PRIZE = [3, 120]; // as in lib/events.js
+const PLAN = [20, 600]; // as in lib/events.js
 const PATHS = { cal: '/events', host: '/events/host', yours: '/events/yours', rules: '/events/rules' };
 
 let data = null;        // the newest answer from /api/events, { error: true }, or null before the first
@@ -77,7 +77,7 @@ let sent = null;        // what was just sent, for the last screen
 let form = blank();
 let edit = null;        // the answers in the sheet for a request the team asked about
 let clock = 0;
-function blank() { return { slot: null, type: null, name: '', co: [], plan: '', adult: null, gives: null, prize: '', rules: false }; }
+function blank() { return { slot: null, type: null, name: '', co: [], plan: '', adult: null, rules: false }; }
 
 /* ---------------------------------------------------------------- times */
 
@@ -176,11 +176,11 @@ function errorText(out, w) {
   if (code === 'holder' || code === 'link') return t(`ev.g.${code}.p`);
   if (code === 'signin') return t('ev.g.signin.h');
   if (code === 'soon' || code === 'week') return t('ev.ph.soon.none');
-  if (['name', 'cohosts', 'nobody', 'self', 'taken', 'gone', 'slow', 'rules', 'plan', 'adult', 'prize'].includes(code)) return say(`ev.err.${code}`, vars);
+  if (['name', 'cohosts', 'nobody', 'self', 'taken', 'gone', 'slow', 'rules', 'plan', 'adult'].includes(code)) return say(`ev.err.${code}`, vars);
   return t('ev.err.net');
 }
 // Which question an answer like that belongs to.
-const STEP_FOR = { plan: 'plan', adult: 'plan', prize: 'plan', name: 'name', cohosts: 'name', nobody: 'name', self: 'name', taken: 'when', gone: 'when', list: 'when', second: 'when', late: 'when', one: 'when', rest: 'when', week: 'when' };
+const STEP_FOR = { plan: 'plan', adult: 'plan', name: 'name', cohosts: 'name', nobody: 'name', self: 'name', taken: 'when', gone: 'when', list: 'when', second: 'when', late: 'when', one: 'when', rest: 'when', week: 'when' };
 
 /* ---------------------------------------------------------------- small pieces */
 
@@ -319,9 +319,9 @@ function boardHtml() {
 
 const nameLen = () => [...form.name.trim()].length;
 const within = (text, [min, max]) => { const n = [...text.trim()].length; return n >= min && n <= max; };
-// What the plan still lacks: 'plan', 'adult', 'prize' or ''. Both questions need an answer.
-const missing = f => (!within(f.plan, PLAN) ? 'plan' : f.adult === null ? 'adult' : f.gives === null || (f.gives && !within(f.prize, PRIZE)) ? 'prize' : '');
-const details = f => ({ plan: f.plan.trim(), explicit: f.adult, prize: f.gives ? f.prize.trim() : null });
+// What the plan still lacks: 'plan', 'adult' or ''.
+const missing = f => (!within(f.plan, PLAN) ? 'plan' : f.adult === null ? 'adult' : '');
+const details = f => ({ plan: f.plan.trim(), explicit: f.adult });
 // The furthest question whose answers are all in place.
 function reach() {
   const at = findSlot(form.slot);
@@ -380,15 +380,15 @@ function nameHtml() {
       <button type="submit" class="ev-btn is-main ev-end">${tx('ev.go')}</button>
     </form>`;
 }
-// What a moderator reads: the plan, whether it's 18+, and prizes. Nothing is picked for the
-// host, so a skipped question can't pass for a no.
+// What a moderator reads: the plan, and whether it's 18+. Neither answer is picked for the host,
+// so a skipped question can't pass for a no. Prizes get a notice, not a question: hosts can't
+// give any (rule 5), and the plan is where they'd promise one.
 function detailFields(f, type) {
   const pick = (name, value, picked, key) => `<label class="ev-pick"><input type="radio" name="${name}" value="${value}" ${picked ? 'checked' : ''}><span>${tx(key)}</span></label>`;
   return `<label class="ev-field"><span class="sr-only">${tx('ev.pl.a')}</span><textarea name="plan" rows="4" maxlength="${PLAN[1]}" placeholder="${tx(`ev.pl.${type}`)}">${esc(f.plan)}</textarea><i class="ev-left" aria-hidden="true">${[...f.plan].length}/${PLAN[1]}</i></label>
     <div class="ev-asks">
       <fieldset class="ev-field"><legend>${tx('ev.ad.q')}</legend><div class="ev-picks">${pick('adult', 'no', f.adult === false, 'ev.ad.no')}${pick('adult', 'yes', f.adult === true, 'ev.ad.yes')}</div><small>${tx('ev.ad.p')}</small></fieldset>
-      <fieldset class="ev-field"><legend>${tx('ev.pz.q')}</legend><div class="ev-picks">${pick('gives', 'no', f.gives === false, 'ev.pz.no')}${pick('gives', 'yes', f.gives === true, 'ev.pz.yes')}</div>
-        <div class="ev-prize"><input type="text" name="prize" maxlength="${PRIZE[1]}" autocomplete="off" aria-label="${tx('ev.pz.ph')}" placeholder="${tx('ev.pz.ph')}" value="${esc(f.prize)}"><small>${tx('ev.pz.p')}</small></div></fieldset>
+      <div class="ev-none"><b>${tx('ev.np.t')}</b><p>${tx('ev.np.p')}</p></div>
     </div>`;
 }
 const planHtml = () => `${head('ev.q.plan', `<p class="ev-what-next">${tx('ev.pl.p')}</p>`)}
@@ -525,7 +525,6 @@ function eventSheet({ id, slot }) {
     ${e.kind === 'show' ? '' : `<dl class="ev-facts">
       <div><dt>${tx('ev.d.host')}</dt><dd>${e.host ? `${face(e.host)}${esc(e.host.name)}` : tx('ev.by.team')}</dd></div>
       ${e.cohosts.length ? `<div><dt>${tx('ev.d.co')}</dt><dd>${esc(e.cohosts.join(', '))}</dd></div>` : ''}
-      ${e.prize ? `<div><dt>${tx('ev.d.prize')}</dt><dd>${esc(e.prize)}</dd></div>` : ''}
       <div><dt>${tx('ev.d.how')}</dt><dd>${esc(how)}</dd></div>
     </dl>`}
     ${e.explicit ? warn18() : ''}
@@ -557,7 +556,7 @@ function howSheet() {
 function detailSheet({ id }) {
   const e = mine().find(x => x.id === id);
   if (!e) return '';
-  if (edit?.id !== id) edit = { id, plan: e.plan || '', adult: e.plan ? e.explicit : null, gives: e.plan ? !!e.prize : null, prize: e.prize || '' };
+  if (edit?.id !== id) edit = { id, plan: e.plan || '', adult: e.plan ? e.explicit : null };
   return `${sheetHead(tx('ev.q.plan'), `<span class="ev-cap">${icon(e.type)}${esc(e.name)}</span>`, e.type)}
     ${e.note ? `<div class="ev-note is-ask">${tx('ev.m.rv.more')}<q>${esc(e.note)}</q></div>` : `<p>${tx('ev.m.rv.more')}</p>`}
     <form class="ev-form is-plan" data-form="detail" novalidate>${detailFields(edit, e.type)}${noteHtml('detail')}
@@ -707,7 +706,7 @@ function restore() {
     const d = JSON.parse(sessionStorage.getItem(DRAFT));
     if (!d) return '';
     form = { ...blank(), slot: String(d.slot || '') || null, type: Object.hasOwn(TYPES, d.type) ? d.type : null, name: String(d.name || '').slice(0, 28), co: (Array.isArray(d.co) ? d.co : []).slice(0, 2).map(String),
-      plan: String(d.plan || '').slice(0, PLAN[1]), adult: typeof d.adult === 'boolean' ? d.adult : null, gives: typeof d.gives === 'boolean' ? d.gives : null, prize: String(d.prize || '').slice(0, PRIZE[1]) };
+      plan: String(d.plan || '').slice(0, PLAN[1]), adult: typeof d.adult === 'boolean' ? d.adult : null };
     return d.step;
   } catch { return ''; }
 }
@@ -886,7 +885,7 @@ function bind() {
     if (which === 'send') send();
     else if (which === 'detail') sendDetail();
     else if (which === 'name' && nameLen() < 2) { complain(t('ev.err.name')); focus('name'); }
-    else if (which === 'plan' && missing(form)) { const lacks = missing(form); complain(t(`ev.err.${lacks}`)); focus(lacks === 'prize' ? (form.gives ? 'prize' : 'gives') : lacks); }
+    else if (which === 'plan' && missing(form)) { const lacks = missing(form); complain(t(`ev.err.${lacks}`)); focus(lacks); }
     else go('host', nextStep());
   });
   el.addEventListener('input', e => {
@@ -897,11 +896,8 @@ function bind() {
     const left = e.target.closest('.ev-field')?.querySelector('.ev-left');
     if (left) left.textContent = `${[...value].length}/${e.target.maxLength}`;
     if (name === 'name') form.name = value;
-    else if (name === 'plan' || name === 'prize') f[name] = value;
-    else if (name === 'adult' || name === 'gives') {
-      f[name] = value === 'yes';
-      if (name === 'gives' && f.gives) e.target.form.querySelector('[name="prize"]').focus({ preventScroll: true });
-    }
+    else if (name === 'plan') f.plan = value;
+    else if (name === 'adult') f.adult = value === 'yes';
     else if (/^co[01]$/.test(name)) form.co[Number(name[2])] = value;
     else if (name === 'rules') form.rules = checked;
     else return;

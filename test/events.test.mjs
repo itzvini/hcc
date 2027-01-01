@@ -14,7 +14,7 @@ const OPENS = at('2026-01-12T05:00:00Z'); // Monday 00:00 in New York
 const WEEK = '2026-01-19';
 const T = R.weekTimes(WEEK);
 const HASH = `0x${'ab'.repeat(32)}`;
-const PLAN = { plan: 'An hour of house, then requests from the chat.', explicit: false, prize: null };
+const PLAN = { plan: 'An hour of house, then requests from the chat.', explicit: false };
 
 // A club with its own clock. `go(ms)` moves it and lets everything that's due happen.
 function club({ opensAt = OPENS, holders = () => true, block = { number: 1, hash: HASH, at: T.draws + 11000 } } = {}) {
@@ -102,35 +102,33 @@ test('event names: plain words only', () => {
   for (const bad of ['MossBat', ['a b'], ['x1', 'x2', 'x3'], ['Moss', 'moss']]) assert.equal(R.cleanPeople(bad), null);
 });
 
-test('plans and prizes: any language, nothing hidden', () => {
-  const plan = t => R.cleanText(t, R.PLAN, true);
+test('plans: any language, nothing hidden', () => {
+  const plan = t => R.cleanText(t, R.PLAN);
   for (const ok of ['Três rodadas de trivia e uma foto.', 'شب موسیقی با \u200cدوستان و عکس گروهی', 'Two <b>sets</b> @ 9 & a photo']) assert.equal(plan(ok), ok);
   assert.equal(plan('  First   part, one hour.\r\n\r\n\r\n\r\nThen\tphotos. '), 'First part, one hour.\n\nThen photos.');
   assert.equal(plan('Goo \u202egnineve\u202c for everyone here'), 'Goo gnineve for everyone here');
   for (const bad of ['', undefined, 'Just a party', '.'.repeat(40), 'x'.repeat(601)]) assert.equal(plan(bad), null, String(bad));
-  assert.equal(R.cleanText('5,000\nbubbles', R.PRIZE), '5,000 bubbles');
 });
 
-test('a request says what will happen, whether it is 18+, and what it gives away', async () => {
+test('a request says what will happen and whether it is 18+, and never carries a prize', async () => {
   const c = club(), ask = more => c.ask('Luna', `${WEEK}-0`, more);
   await fails(ask({ plan: 'Too short' }), 'plan');
   await fails(ask({ explicit: undefined }), 'adult');       // a skipped question isn't a no
-  await fails(ask({ prize: undefined }), 'prize');
-  await fails(ask({ prize: ' ' }), 'prize');
   const e = await ask({ type: 'hangout', explicit: true, prize: 'Three bubbles for the best look' });
-  assert.deepEqual([e.explicit, e.prize, e.plan, e.review, e.ok], [true, 'Three bubbles for the best look', PLAN.plan, 'waiting', false]); // 18+ isn't only for DJs
+  assert.deepEqual([e.explicit, e.plan, e.review, e.ok], [true, PLAN.plan, 'waiting', false]); // 18+ isn't only for DJs
+  await c.store.tx(async ops => assert.equal('prize' in await ops.get('events', e.id), false));  // an old page may still send one
   const cue = (await c.out('booking'))[0];
   assert.equal(cue.to, 'mods');
   assert.deepEqual([cue.payload.event.status, cue.payload.event.plan, cue.payload.event.explicit, cue.payload.again], ['asked', PLAN.plan, true, false]);
 });
 
-test('nobody sees a name, a plan or a prize before a moderator approved it', async () => {
+test('nobody sees a name or a plan before a moderator approved it', async () => {
   const c = club();
-  const e = await c.ask('Luna', `${WEEK}-0`, { prize: 'Ten roses' });
+  const e = await c.ask('Luna', `${WEEK}-0`);
   await c.go(T.closes); await c.go(T.draws + 10 * MIN);
   const slot = async () => (await c.see()).slots[0].event;
   let seen = await slot();
-  assert.deepEqual([seen.status, seen.ok, seen.name, seen.plan, seen.prize, seen.host.name], ['booked', false, null, null, null, 'Luna']);
+  assert.deepEqual([seen.status, seen.ok, seen.name, seen.plan, seen.host.name], ['booked', false, null, null, 'Luna']);
   assert.equal((await c.see()).draw.rows[0].name, null);
   assert.equal((await c.see('Luna')).mine.events[0].name, 'Luna night');
   const start = T.starts + 9 * HOUR;
@@ -142,7 +140,7 @@ test('nobody sees a name, a plan or a prize before a moderator approved it', asy
   await c.go(start - 19 * MIN);
   assert.equal((await c.out('soon'))[0].payload.event.plan, PLAN.plan);
   seen = await slot();
-  assert.deepEqual([seen.ok, seen.name, seen.plan, seen.prize], [true, 'Luna night', PLAN.plan, 'Ten roses']);
+  assert.deepEqual([seen.ok, seen.name, seen.plan], [true, 'Luna night', PLAN.plan]);
   await fails(c.ok(e), 'answered');
 });
 
@@ -188,7 +186,7 @@ test('nobody answers their own request, or one for a time they want', async () =
 test('a request from before plans existed can still be finished', async () => {
   const c = club();
   const e = await c.ask('Luna', `${WEEK}-0`);
-  await c.store.tx(async ops => { const row = await ops.get('events', e.id); for (const k of ['plan', 'prize', 'review', 'reads']) delete row[k]; await ops.put('events', row); });
+  await c.store.tx(async ops => { const row = await ops.get('events', e.id); for (const k of ['plan', 'review', 'reads']) delete row[k]; await ops.put('events', row); });
   assert.equal((await c.see('Luna')).mine.events[0].review, 'more');
   await fails(c.ok(e), 'noplan');
   await c.ev.details(who('Luna'), e.id, PLAN);
@@ -396,9 +394,9 @@ test('points need a reason from the list, a note, and a day at most', async () =
   await fails(c.ev.bot({ action: 'point', id: e.id, reason: 'callout', note: ' ', by: '1' }), 'note');
   await c.ev.bot({ action: 'point', id: e.id, reason: 'hate', note: 'what happened', by: '1' });
   await fails(c.ev.bot({ action: 'point', id: e.id, reason: 'hate', note: 'again', by: '1' }), 'twice');
+  await c.ev.bot({ action: 'point', id: e.id, reason: 'prize', note: 'n', by: '1' });
   c.time = end + 30 * HOUR;
   await fails(c.ev.bot({ action: 'point', id: e.id, reason: 'callout', note: 'n', by: '1' }), 'toolate');
-  await c.ev.bot({ action: 'point', id: e.id, reason: 'unpaid', note: 'n', by: '1' });
   c.time = R.weekTimes('2026-02-09').opens + HOUR;
   await fails(c.ask('Luna', '2026-02-09-0'), 'points');
 });
@@ -460,9 +458,9 @@ test('the bot learns what it can act on, and the words of the rules', async () =
   await c.go(T.closes); await c.go(T.draws + 10 * MIN);
   assert.equal((await c.out('draw'))[0].payload.free, T.free);
   const ends = T.starts + 11 * HOUR;
-  await c.go(ends + 47 * HOUR);
+  await c.go(ends + 23 * HOUR);
   assert.equal((await pull()).events.length, 1);          // points can still go on record
-  await c.go(ends + 49 * HOUR);
+  await c.go(ends + 25 * HOUR);
   assert.equal((await pull()).events.length, 0);
 });
 

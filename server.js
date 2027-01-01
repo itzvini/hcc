@@ -10711,8 +10711,8 @@ async function handleFeedbackApi(request, response) {
 // /api/events: the club's calendar (rules in lib/events.js, flow in lib/events-service.js).
 //   GET  ?week=2026-01-19        the week's slots and, once it's closed, its draw in the open.
 //                                Signed in: your own requests, invitations and standing too.
-//   POST /details { id, plan, explicit, prize }   the host answers a moderator who asked for more.
-//   POST /request { slot, type, name, cohosts, plan, explicit, prize, rules }
+//   POST /details { id, plan, explicit }   the host answers a moderator who asked for more.
+//   POST /request { slot, type, name, cohosts, plan, explicit, rules }
 //   POST /withdraw { id }        takes a request out of the draw, or cancels a booking.
 //   POST /cohost { id, yes }     a co-host's answer.
 //   POST /bot { action, … }      the Discord bot only, signed (see eventsBotCall).

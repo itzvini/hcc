@@ -1639,12 +1639,12 @@ million. The block is Ethereum's first at or after 18:00, and we wait for 32 mor
 it. The list is public six hours before that block exists, so nobody can know the numbers
 ahead and anyone can work them out after. If no node answers, the draw waits.
 
-**Approval**: a request says what will happen (20 to 600 characters), whether it's 18+, and
-which prizes the host gives. Nothing is picked for them, so a skipped question can't pass for
-a no. It all goes to the moderators' channel, where one of them approves it, asks for more, or
+**Approval**: a request says what will happen (20 to 600 characters) and whether it's 18+.
+Nothing is picked for the host, so a skipped question can't pass for a no. Hosts can't give
+prizes, not even their own (rule 5), so the form says so instead of asking. It all goes to the moderators' channel, where one of them approves it, asks for more, or
 turns it down by naming a host rule. This never changes who gets a slot: a request that waits
 keeps its place, in the draw too. Until it's approved everyone else sees its type and host, never
-its name, plan or prizes. Nobody answers a request they're in, or one for a time they asked for.
+its name or plan. Nobody answers a request they're in, or one for a time they asked for.
 Club Nights and big events, the ones with Creature Coins for giveaways, go through the Creature
 Club Council first: the team can't put one up without saying the Council approved it.
 
