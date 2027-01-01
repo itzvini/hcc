@@ -1639,6 +1639,15 @@ million. The block is Ethereum's first at or after 18:00, and we wait for 32 mor
 it. The list is public six hours before that block exists, so nobody can know the numbers
 ahead and anyone can work them out after. If no node answers, the draw waits.
 
+**Approval**: a request says what will happen (20 to 600 characters), whether it's 18+, and
+which prizes the host gives. Nothing is picked for them, so a skipped question can't pass for
+a no. It all goes to the moderators' channel, where one of them approves it, asks for more, or
+turns it down by naming a host rule. This never changes who gets a slot: a request that waits
+keeps its place, in the draw too. Until it's approved everyone else sees its type and host, never
+its name, plan or prizes. Nobody answers a request they're in, or one for a time they asked for.
+Club Nights and big events, the ones with Creature Coins for giveaways, go through the Creature
+Club Council first: the team can't put one up without saying the Council approved it.
+
 **Fair by rule**: one event a person in 14 days, co-hosts included. A request counts as its
 most active person, so a group can't take turns. The team's own dates go up 30 days ahead
 and never take a slot someone asked for. Every refusal and point names a rule.
@@ -1649,14 +1658,15 @@ and never take a slot someone asked for. Every refusal and point names a rule.
   database. `npm test` covers all three.
 - **The page** is [js/events.js](js/events.js) and [css/events.css](css/events.css), loaded
   when it opens. It is four short screens with an address each: `/events` (the calendar),
-  `/events/host` (when, what, name, send: one question at a time), `/events/yours` and
+  `/events/host` (when, what, name, plan, send: one question at a time), `/events/yours` and
   `/events/rules`. One event, the draw and how it works open in a sheet over them. Answers
   typed so far stay in the browser tab through a sign-in or a reload. Times show in the
   reader's own clock.
 - **Settings**: `EVENTS_OPENS`, the moment requests start (an ISO time). Without it the page
   says "soon" and takes nothing. `EVENTS_BOT_SECRET` signs the bot's calls; without it the
   bot's address answers 503.
-- **API**: `GET /api/events?week=` , `POST /api/events/request`, `/withdraw` and `/cohost`.
+- **API**: `GET /api/events?week=` , `POST /api/events/request`, `/details` (the
+  host's answer when a moderator asked for more), `/withdraw` and `/cohost`.
   A refusal comes back as a `code`, and the page has the words (`ev.err.*`, `ev.x.*`).
 - **The Discord bot** sends every message and holds nothing. Once a minute it calls
   `POST /api/events/bot` with `{ action: 'pull' }`: it says who is muted or banned, gets what

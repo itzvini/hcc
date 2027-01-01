@@ -10711,7 +10711,8 @@ async function handleFeedbackApi(request, response) {
 // /api/events: the club's calendar (rules in lib/events.js, flow in lib/events-service.js).
 //   GET  ?week=2026-01-19        the week's slots and, once it's closed, its draw in the open.
 //                                Signed in: your own requests, invitations and standing too.
-//   POST /request { slot, type, name, cohosts, explicit, rules }
+//   POST /details { id, plan, explicit, prize }   the host answers a moderator who asked for more.
+//   POST /request { slot, type, name, cohosts, plan, explicit, prize, rules }
 //   POST /withdraw { id }        takes a request out of the draw, or cancels a booking.
 //   POST /cohost { id, yes }     a co-host's answer.
 //   POST /bot { action, … }      the Discord bot only, signed (see eventsBotCall).
@@ -10763,19 +10764,20 @@ async function handleEventsApi(request, response, url) {
     return;
   }
 
-  const does = { '/api/events/request': 'request', '/api/events/withdraw': 'withdraw', '/api/events/cohost': 'answer' }[pathname];
+  const does = { '/api/events/request': 'request', '/api/events/withdraw': 'withdraw', '/api/events/cohost': 'answer', '/api/events/details': 'details' }[pathname];
   if (!does) { sendJson(response, 404, { error: 'Not found' }); return; }
   if (request.method !== 'POST') { sendJson(response, 405, { error: 'Method not allowed.' }); return; }
   if (!session) { sendJson(response, 401, { error: 'Sign in first.', code: 'signin' }); return; }
   const wait = rateLimited(`events:${session.discord_id}`, 40, 60 * 60 * 1000);
   if (wait) { sendJson(response, 429, { error: 'Too many requests. Try again shortly.', code: 'slow' }, { 'Retry-After': String(wait) }); return; }
   let body;
-  try { body = await readJsonBody(request, 4 * 1024); }
+  try { body = await readJsonBody(request, 8 * 1024); }
   catch (err) { sendJson(response, err.statusCode || 400, { error: err.message }); return; }
   const person = await eventPerson(session, sid);
   try {
     const result = does === 'request' ? await events.request(person, body)
       : does === 'withdraw' ? await events.withdraw(person, body?.id)
+        : does === 'details' ? await events.details(person, body?.id, body)
         : await events.answer(person, body?.id, body?.yes === true);
     sendJson(response, 200, { ok: true, result });
   } catch (err) {

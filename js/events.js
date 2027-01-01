@@ -53,8 +53,11 @@ ICON.major = ICON.club;
 const icon = name => `<svg class="ev-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[name] || ICON.other}</svg>`;
 const look = e => (e.kind === 'community' ? e.type : e.kind);
 const typeName = e => t(`ev.t.${look(e)}`);
+// A moderator reads a name before the calendar shows it. Until then the event goes by its type.
+const shown = e => e.name || typeName(e);
 
-const STEPS = ['when', 'what', 'name', 'send'];
+const STEPS = ['when', 'what', 'name', 'plan', 'send'];
+const PLAN = [20, 600], PRIZE = [3, 120]; // as in lib/events.js
 const PATHS = { cal: '/events', host: '/events/host', yours: '/events/yours', rules: '/events/rules' };
 
 let data = null;        // the newest answer from /api/events, { error: true }, or null before the first
@@ -72,8 +75,9 @@ let armTimer = 0;
 let note = null;        // { kind, text, at }: what the last action said, and where it shows
 let sent = null;        // what was just sent, for the last screen
 let form = blank();
+let edit = null;        // the answers in the sheet for a request the team asked about
 let clock = 0;
-function blank() { return { slot: null, type: null, name: '', co: [], fx: false, rules: false }; }
+function blank() { return { slot: null, type: null, name: '', co: [], plan: '', adult: null, gives: null, prize: '', rules: false }; }
 
 /* ---------------------------------------------------------------- times */
 
@@ -114,6 +118,7 @@ const mineOn = slot => mine().find(e => !e.invited && e.slot === slot && ['asked
 const waiting = slot => mine().find(e => e.status === 'asked' && !e.invited && Math.abs(e.startsAt - slot.startsAt) < 14 * DAY);
 const secondWeek = () => liveWeeks().find(w => w.phase === 'second' && w.mine?.second);
 const invites = () => mine().filter(e => e.invited && ['asked', 'booked'].includes(e.status));
+const asksMore = () => mine().filter(e => e.role === 'host' && e.review === 'more' && ['asked', 'booked'].includes(e.status) && e.startsAt > now());
 // When someone rests until, for a given slot, or 0.
 function restUntil(slot) {
   const on = (data.mine?.rest || []).find(at => Math.abs(at - slot.startsAt) < 14 * DAY);
@@ -171,11 +176,11 @@ function errorText(out, w) {
   if (code === 'holder' || code === 'link') return t(`ev.g.${code}.p`);
   if (code === 'signin') return t('ev.g.signin.h');
   if (code === 'soon' || code === 'week') return t('ev.ph.soon.none');
-  if (['name', 'cohosts', 'nobody', 'self', 'taken', 'gone', 'slow', 'rules'].includes(code)) return say(`ev.err.${code}`, vars);
+  if (['name', 'cohosts', 'nobody', 'self', 'taken', 'gone', 'slow', 'rules', 'plan', 'adult', 'prize'].includes(code)) return say(`ev.err.${code}`, vars);
   return t('ev.err.net');
 }
 // Which question an answer like that belongs to.
-const STEP_FOR = { name: 'name', cohosts: 'name', nobody: 'name', self: 'name', taken: 'when', gone: 'when', list: 'when', second: 'when', late: 'when', one: 'when', rest: 'when', week: 'when' };
+const STEP_FOR = { plan: 'plan', adult: 'plan', prize: 'plan', name: 'name', cohosts: 'name', nobody: 'name', self: 'name', taken: 'when', gone: 'when', list: 'when', second: 'when', late: 'when', one: 'when', rest: 'when', week: 'when' };
 
 /* ---------------------------------------------------------------- small pieces */
 
@@ -200,7 +205,7 @@ function phaseText(w) {
 /* ---------------------------------------------------------------- the bar on top */
 
 function tabsHtml() {
-  const count = data && !data.error ? invites().length + (secondWeek() ? 1 : 0) : 0;
+  const count = data && !data.error ? invites().length + asksMore().length + (secondWeek() ? 1 : 0) : 0;
   return Object.keys(PATHS).map(v => `<a href="${esc(langHref(PATHS[v]))}" data-view="${v}" ${screen === v ? 'aria-current="page"' : ''}>${tx(`ev.v.${v}`)}${v === 'yours' && count ? `<i class="ev-count">${count}</i>` : ''}</a>`).join('');
 }
 // What went wrong on the way back from Discord.
@@ -218,7 +223,7 @@ function coming() {
   const all = [...data.next, ...data.ahead, ...liveWeeks().flatMap(w => w.shows)].filter(e => e.endsAt > now());
   return [...new Map(all.map(e => [e.id, e])).values()].sort((a, b) => a.startsAt - b.startsAt);
 }
-const listItem = e => `<li data-type="${esc(look(e))}"><button type="button" data-open="event" data-id="${esc(e.id)}">${icon(look(e))}<span><b>${esc(e.name)}${tag18(e)}</b><small>${esc(dated(e.startsAt))}${e.host ? ` · ${esc(e.host.name)}` : e.kind === 'show' ? ` · ${esc(typeName(e))}` : ''}</small></span></button></li>`;
+const listItem = e => `<li data-type="${esc(look(e))}"><button type="button" data-open="event" data-id="${esc(e.id)}">${icon(look(e))}<span><b>${esc(shown(e))}${tag18(e)}</b><small>${esc(dated(e.startsAt))}${e.host ? ` · ${esc(e.host.name)}` : e.kind === 'show' ? ` · ${esc(typeName(e))}` : ''}</small></span></button></li>`;
 
 function posterHtml() {
   const e = data.next[0], live = e && e.startsAt <= now();
@@ -235,7 +240,7 @@ function posterHtml() {
           <span class="ev-next-ico">${icon(look(e))}</span>
           <span class="ev-next-body">
             <span class="ev-cap">${live ? '<i class="ev-dot" aria-hidden="true"></i>' : ''}${tx(live ? 'ev.now' : 'ev.next')}</span>
-            <strong>${esc(e.name)}${tag18(e)}</strong>
+            <strong>${esc(shown(e))}${tag18(e)}</strong>
             <span>${e.host ? tx('ev.by', { type: typeName(e), host: e.host.name }) : tx('ev.by.team')}</span>
           </span>
           <span class="ev-next-when"><b>${esc(live ? say('ev.until', { time: hm(e.endsAt) }) : until(e.startsAt))}</b>${live ? '' : `<span>${esc(brief(e.startsAt))}</span>`}</span>
@@ -259,7 +264,7 @@ function cell(w, s) {
   let cls, top, sub, act = '';
   if (e) {
     cls = `is-booked${my ? ' is-mine' : ''}${s.over ? ' is-over' : ''}`;
-    top = e.name;
+    top = shown(e);
     sub = my?.role === 'host' ? t('ev.s.yours') : e.host ? e.host.name : typeName(e);
   } else if (my) { cls = 'is-mine is-asked'; top = my.name; sub = t('ev.s.mine'); }
   else if (can(w, s)) { cls = `is-free${s.asked ? ' is-asked' : ''}`; top = s.asked ? say('ev.s.asked', { n: s.asked }) : t('ev.s.free'); act = t(w.phase === 'asking' ? 'ev.s.ask' : 'ev.s.book'); }
@@ -313,11 +318,15 @@ function boardHtml() {
 /* ---------------------------------------------------------------- hosting: one question at a time */
 
 const nameLen = () => [...form.name.trim()].length;
+const within = (text, [min, max]) => { const n = [...text.trim()].length; return n >= min && n <= max; };
+// What the plan still lacks: 'plan', 'adult', 'prize' or ''. Both questions need an answer.
+const missing = f => (!within(f.plan, PLAN) ? 'plan' : f.adult === null ? 'adult' : f.gives === null || (f.gives && !within(f.prize, PRIZE)) ? 'prize' : '');
+const details = f => ({ plan: f.plan.trim(), explicit: f.adult, prize: f.gives ? f.prize.trim() : null });
 // The furthest question whose answers are all in place.
 function reach() {
   const at = findSlot(form.slot);
   if (!at || !can(at.w, at.s)) return 0;
-  return !form.type ? 1 : nameLen() < 2 ? 2 : 3;
+  return !form.type ? 1 : nameLen() < 2 ? 2 : missing(form) ? 3 : 4;
 }
 function fits(wanted) {
   if (wanted === 'done') return sent ? 'done' : 'when';
@@ -330,7 +339,7 @@ function ticketHtml() {
   const stop = step === 'done' ? null : hostStop();
   // With one event already on its way, the ticket is that one.
   const own = stop?.yours && mine().find(e => !e.invited && ['asked', 'booked'].includes(e.status));
-  const f = step === 'done' && sent ? sent : own ? { ...blank(), type: own.type, name: own.name, fx: own.explicit, startsAt: own.startsAt, asked: own.status === 'asked', stub: true } : form;
+  const f = step === 'done' && sent ? sent : own ? { ...blank(), type: own.type, name: own.name, plan: own.plan || '', adult: own.explicit, startsAt: own.startsAt, asked: own.status === 'asked', ok: own.ok, stub: true } : form;
   const at = f.startsAt ? f : findSlot(f.slot)?.s, lock = step === 'done' || !!stop;
   ticketType = f.type || '';
   const line = (name, key, value, more = '') => `<${lock ? 'div' : 'button type="button"'} class="ev-line ${value ? 'is-set' : ''} ${step === name && !lock ? 'is-here' : ''}" ${lock ? '' : `data-step="${name}" ${STEPS.indexOf(name) > reach() ? 'disabled' : ''}`}><small>${tx(key)}</small>${value ? `<b>${value}</b>` : '<i class="ev-blank"></i>'}${value && more ? `<span>${more}</span>` : ''}</${lock ? 'div' : 'button'}>`;
@@ -341,9 +350,10 @@ function ticketHtml() {
       <span class="ev-cap">${f.type ? icon(f.type) : ''}${tx('ev.k.h')}</span>
       ${line('when', 'ev.k.when', at ? `${esc(fmt(at.startsAt, { weekday: 'short', month: 'short', day: 'numeric' }))}, ${esc(hm(at.startsAt))}` : '', at ? inNY(at, 'i') : '')}
       ${line('what', 'ev.k.what', f.type ? tx(`ev.t.${f.type}`) : '')}
-      ${line('name', 'ev.k.name', f.name.trim() ? esc(f.name.trim()) + tag18({ explicit: f.type === 'dj' && f.fx }) : '', co ? `+ ${esc(co)}` : '')}
+      ${line('name', 'ev.k.name', f.name.trim() ? esc(f.name.trim()) + tag18({ explicit: f.adult === true }) : '', co ? `+ ${esc(co)}` : '')}
+      ${line('plan', 'ev.k.plan', f.plan.trim() ? `<span class="ev-line-plan">${esc(f.plan.trim())}</span>` : '')}
     </div>
-    ${f.stub ? `<div class="ev-stub">${icon('check')}${tx(f.asked ? 'ev.m.asked' : 'ev.m.booked')}</div>` : ''}`;
+    ${f.stub ? `<div class="ev-stub">${icon('check')}${tx(f.asked ? 'ev.m.asked' : f.ok ? 'ev.m.booked' : 'ev.m.waits')}</div>` : ''}`;
 }
 
 const head = (key, more = '') => `<h3 class="ev-q" tabindex="-1">${tx(key)}</h3>${more}`;
@@ -366,11 +376,26 @@ function nameHtml() {
         ${form.co.length ? `<div class="ev-two">${form.co.map((v, i) => `<input type="text" name="co${i}" maxlength="33" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="${tx('ev.f.co.ph')} ${i + 1}" placeholder="${tx('ev.f.co.ph')}" value="${esc(v)}">`).join('')}</div><small>${tx(asking ? 'ev.f.co.p' : 'ev.f.co.p.book')}</small>` : ''}
         ${form.co.length < 2 ? `<button type="button" class="ev-add" data-add>${icon('plus')}${tx('ev.f.co.add')}</button>` : ''}
       </fieldset>
-      ${form.type === 'dj' ? `<label class="ev-tick"><input type="checkbox" name="fx" ${form.fx ? 'checked' : ''}><span>${tx('ev.f.fx')}<small>${tx('ev.f.fx.p')}</small></span></label>` : ''}
       ${noteHtml('host')}
       <button type="submit" class="ev-btn is-main ev-end">${tx('ev.go')}</button>
     </form>`;
 }
+// What a moderator reads: the plan, whether it's 18+, and prizes. Nothing is picked for the
+// host, so a skipped question can't pass for a no.
+function detailFields(f, type) {
+  const pick = (name, value, picked, key) => `<label class="ev-pick"><input type="radio" name="${name}" value="${value}" ${picked ? 'checked' : ''}><span>${tx(key)}</span></label>`;
+  return `<label class="ev-field"><span class="sr-only">${tx('ev.pl.a')}</span><textarea name="plan" rows="4" maxlength="${PLAN[1]}" placeholder="${tx(`ev.pl.${type}`)}">${esc(f.plan)}</textarea><i class="ev-left" aria-hidden="true">${[...f.plan].length}/${PLAN[1]}</i></label>
+    <div class="ev-asks">
+      <fieldset class="ev-field"><legend>${tx('ev.ad.q')}</legend><div class="ev-picks">${pick('adult', 'no', f.adult === false, 'ev.ad.no')}${pick('adult', 'yes', f.adult === true, 'ev.ad.yes')}</div><small>${tx('ev.ad.p')}</small></fieldset>
+      <fieldset class="ev-field"><legend>${tx('ev.pz.q')}</legend><div class="ev-picks">${pick('gives', 'no', f.gives === false, 'ev.pz.no')}${pick('gives', 'yes', f.gives === true, 'ev.pz.yes')}</div>
+        <div class="ev-prize"><input type="text" name="prize" maxlength="${PRIZE[1]}" autocomplete="off" aria-label="${tx('ev.pz.ph')}" placeholder="${tx('ev.pz.ph')}" value="${esc(f.prize)}"><small>${tx('ev.pz.p')}</small></div></fieldset>
+    </div>`;
+}
+const planHtml = () => `${head('ev.q.plan', `<p class="ev-what-next">${tx('ev.pl.p')}</p>`)}
+  <form class="ev-form is-plan" data-form="plan" novalidate>${detailFields(form, form.type)}
+    ${noteHtml('host')}
+    <button type="submit" class="ev-btn is-main ev-end">${tx('ev.go')}</button>
+  </form>`;
 function sendHtml() {
   const w = findSlot(form.slot).w, asking = w.phase === 'asking';
   const tool = k => `<li class="${SOON.includes(k) ? 'is-soon' : 'is-on'}">${SOON.includes(k) ? '' : icon('check')}<span>${tx(`ev.tool.${k}`)}${SOON.includes(k) ? `<em>${tx('ev.soon')}</em>` : ''}</span></li>`;
@@ -385,14 +410,14 @@ function sendHtml() {
 }
 // The last screen: what happens from here, with the dates.
 function doneHtml() {
-  const e = sent, rows = [];
+  const e = sent, rows = [{ title: t('ev.dn.read.t'), key: 'ev.dn.read' }];
   const at = (ms, key) => { if (ms > now()) rows.push({ ms, key }); };
   if (e.co.some(s => s.trim())) at(e.asked ? e.times.closes : e.startsAt, 'ev.dn.co');
   if (e.asked) { at(e.times.draws, 'ev.dn.draw'); at(e.times.free, 'ev.dn.second'); } else at(e.startsAt - DAY, 'ev.dn.cancel');
   at(e.startsAt - ACCESS, 'ev.dn.access');
   return `${head(e.asked ? 'ev.dn.ask.h' : 'ev.dn.book.h')}
-    <ol class="ev-line-up">${rows.map((r, i) => `<li style="--i:${i}"><b>${esc(up(long(r.ms)))}</b><p>${tx(r.key)}</p></li>`).join('')}</ol>
-    ${e.type === 'dj' && e.fx ? `<p class="ev-small">${tx('ev.18.h')}. <a href="${VERIFY_URL}" target="_blank" rel="noopener noreferrer">${tx('ev.18.a')}</a></p>` : ''}
+    <ol class="ev-line-up">${rows.map((r, i) => `<li style="--i:${i}"><b>${esc(r.title || up(long(r.ms)))}</b><p>${tx(r.key)}</p></li>`).join('')}</ol>
+    ${e.adult ? `<p class="ev-small">${tx('ev.18.h')}. <a href="${VERIFY_URL}" target="_blank" rel="noopener noreferrer">${tx('ev.18.a')}</a></p>` : ''}
     <div class="ev-row-act ev-end">${goBtn('yours', 'ev.see.yours', 'is-main')}${goBtn('cal', 'ev.see.cal')}</div>`;
 }
 function gateHtml(kind, back = '/events/host') {
@@ -409,7 +434,7 @@ function stageHtml() {
   const top = step === 'done' ? '' : `<div class="ev-stage-top">
       ${i ? `<button type="button" class="ev-back" data-back>${icon('back')}${tx('ev.back')}</button>` : ''}
       <span class="ev-n">${tx('ev.n', { n: i + 1, of: STEPS.length })}</span><span class="ev-bar" aria-hidden="true">${STEPS.map((_, n) => `<i class="${n <= i ? 'is-on' : ''}"></i>`).join('')}</span></div>`;
-  return top + { when: whenHtml, what: whatHtml, name: nameHtml, send: sendHtml, done: doneHtml }[step]();
+  return top + { when: whenHtml, what: whatHtml, name: nameHtml, plan: planHtml, send: sendHtml, done: doneHtml }[step]();
 }
 
 /* ---------------------------------------------------------------- yours */
@@ -431,21 +456,23 @@ function myCard(e, i) {
   const invite = e.invited && alive;
   const late = e.status === 'booked' && e.role === 'host' && e.startsAt - now() < DAY;
   const lines = [];
+  const ahead = alive && e.role === 'host' && e.startsAt > now(), more = ahead && e.review === 'more';
   if (invite) lines.push(t('ev.m.invite.p'));
-  else if (e.status === 'booked' && e.role === 'host' && e.startsAt > now()) lines.push(t('ev.m.pass'));
+  else if (ahead && !more) lines.push([t(`ev.m.rv.${e.ok ? 'ok' : 'waiting'}`), e.ok && e.status === 'booked' ? t('ev.m.pass') : ''].join(' ').trim());
   if (why(e)) lines.push(why(e));
   if (armed === `withdraw:${e.id}` && late) lines.push(t('ev.m.late'));
   const buttons = invite ? actionBtn('yes', e, 'ev.m.yes', 'is-main') + actionBtn('no', e, 'ev.m.no')
     : !alive || e.startsAt <= now() ? ''
       : e.role === 'cohost' ? actionBtn('no', e, 'ev.m.leave')
-        : actionBtn('withdraw', e, e.status === 'asked' ? 'ev.m.withdraw' : 'ev.m.cancel');
+        : (more ? `<button type="button" class="ev-btn is-main" data-open="detail" data-id="${esc(e.id)}">${tx('ev.m.more.a')}</button>` : '') + actionBtn('withdraw', e, e.status === 'asked' ? 'ev.m.withdraw' : 'ev.m.cancel');
   return `
-    <article class="ev-mine is-${esc(invite ? 'invite' : e.status)}" data-type="${esc(e.type)}" style="--i:${i}">
+    <article class="ev-mine is-${esc(invite ? 'invite' : e.status)}${alive && !e.ok ? ' is-unread' : ''}" data-type="${esc(e.type)}" style="--i:${i}">
       <span class="ev-mine-ico">${icon(e.type)}</span>
       <div class="ev-mine-body">
-        <div class="ev-mine-top"><strong>${invite ? tx('ev.m.invite', { host: e.host.name }) : esc(e.name) + tag18(e)}</strong>${invite ? '' : `<span class="ev-state">${tx(STATUS[e.status])}</span>`}</div>
+        <div class="ev-mine-top"><strong>${invite ? tx('ev.m.invite', { host: e.host.name }) : esc(e.name) + tag18(e)}</strong>${invite ? '' : `<span class="ev-state">${tx(e.status === 'booked' && !e.ok ? 'ev.m.waits' : STATUS[e.status])}</span>`}</div>
         <p>${invite ? `${esc(e.name)}, ${esc(span(e))}` : esc(up(span(e)))}${e.role === 'cohost' && !invite ? ` · ${tx('ev.m.role', { host: e.host.name })}` : ''}</p>
         ${e.invites.length && alive ? `<p class="ev-co">${e.invites.map(c => `<span class="is-${esc(c.state)}">${tx(`ev.m.co.${c.state}`, { name: c.name })}</span>`).join('')}</p>` : ''}
+        ${more ? `<div class="ev-note is-ask">${tx('ev.m.rv.more')}${e.note ? `<q>${esc(e.note)}</q>` : ''}</div>` : ''}
         ${lines.map(l => `<p class="ev-small">${esc(l)}</p>`).join('')}
       </div>
       ${buttons ? `<div class="ev-mine-act">${buttons}</div>` : ''}
@@ -491,12 +518,14 @@ function eventSheet({ id, slot }) {
   const how = e.how && e.kind === 'community' ? say(`ev.how.${e.how}`, { n: e.of }) : t('ev.how.staff');
   const live = e.startsAt <= now() && e.endsAt > now(), own = mine().find(x => x.id === e.id);
   return `${art(look(e))}
-    ${sheetHead(esc(e.name) + tag18(e), `<span class="ev-cap">${icon(look(e))}${esc(typeName(e))}</span>`, look(e))}
+    ${sheetHead(esc(shown(e)) + tag18(e), e.name ? `<span class="ev-cap">${icon(look(e))}${esc(typeName(e))}</span>` : '', look(e))}
     <p class="ev-sheet-when">${esc(up(span(e)))}${inNY(e, 'small', e.endsAt)}</p>
     ${e.status === 'missed' || e.status === 'stopped' ? `<div class="ev-note is-bad">${tx(`ev.st.${e.status}`)}</div>` : ''}
+    ${e.ok === false ? `<p>${tx('ev.d.waits')}</p>` : ''}${e.plan ? `<p class="ev-plan">${esc(e.plan)}</p>` : ''}
     ${e.kind === 'show' ? '' : `<dl class="ev-facts">
       <div><dt>${tx('ev.d.host')}</dt><dd>${e.host ? `${face(e.host)}${esc(e.host.name)}` : tx('ev.by.team')}</dd></div>
       ${e.cohosts.length ? `<div><dt>${tx('ev.d.co')}</dt><dd>${esc(e.cohosts.join(', '))}</dd></div>` : ''}
+      ${e.prize ? `<div><dt>${tx('ev.d.prize')}</dt><dd>${esc(e.prize)}</dd></div>` : ''}
       <div><dt>${tx('ev.d.how')}</dt><dd>${esc(how)}</dd></div>
     </dl>`}
     ${e.explicit ? warn18() : ''}
@@ -521,8 +550,18 @@ function howSheet() {
   return `${sheetHead(tx('ev.hw.h'))}<p>${tx('ev.lead')}</p>
     <p class="ev-cap ev-hw-week">${data.last !== data.here ? `${tx(w.week === data.here ? 'ev.w.here' : 'ev.w.next')}, ` : ''}${esc(dates(w))}</p>
     <ol class="ev-line-up">${['ask', 'draw', 'second', 'free'].map((k, i) => `<li class="${i < here ? 'is-done' : i === here ? 'is-here' : ''}" ${i === here ? 'aria-current="step"' : ''} style="--i:${i}"><b>${tx(`ev.hw.${k}.t`)}</b><p>${esc(up(say(`ev.hw.${k}.p`, { when: when[k] ? long(when[k]) : '' })))}</p></li>`).join('')}</ol>
-    <p class="ev-small">${tx('ev.hw.who')}</p>
+    <p class="ev-small">${tx('ev.hw.who')} ${tx('ev.hw.council')}</p>
     <div class="ev-row-act">${w.draw ? openBtn('draw', w.draw.drawnAt ? 'ev.dr.a' : 'ev.dr.a.list', 'ev-btn', w.week) : ''}${openBtn('rules', 'ev.f.rules.a', 'ev-btn')}</div>`;
+}
+// The team asked for more: the same three answers, with what was sent before.
+function detailSheet({ id }) {
+  const e = mine().find(x => x.id === id);
+  if (!e) return '';
+  if (edit?.id !== id) edit = { id, plan: e.plan || '', adult: e.plan ? e.explicit : null, gives: e.plan ? !!e.prize : null, prize: e.prize || '' };
+  return `${sheetHead(tx('ev.q.plan'), `<span class="ev-cap">${icon(e.type)}${esc(e.name)}</span>`, e.type)}
+    ${e.note ? `<div class="ev-note is-ask">${tx('ev.m.rv.more')}<q>${esc(e.note)}</q></div>` : `<p>${tx('ev.m.rv.more')}</p>`}
+    <form class="ev-form is-plan" data-form="detail" novalidate>${detailFields(edit, e.type)}${noteHtml('detail')}
+      <button type="submit" class="ev-btn is-main ev-end" ${busy ? 'disabled' : ''}>${tx(busy ? 'ev.f.sending' : 'ev.dt.send')}</button></form>`;
 }
 const comingSheet = () => `${sheetHead(tx('ev.soon.h'))}<ul class="ev-list">${coming().map(listItem).join('')}</ul>`;
 
@@ -550,7 +589,7 @@ function drawSheet({ week: at }) {
       <p><a href="https://etherscan.io/block/${esc(b.number)}" target="_blank" rel="noopener noreferrer">${tx('ev.dr.block', { n: Number(b.number).toLocaleString(getCurrentLang()) })}</a><code>${esc(b.hash)}</code></p>
       <ul>${d.rows.filter(r => r.ticket !== null).map(r => `<li><code>${esc(r.id)}</code><span>${esc(r.host)}</span><b>${esc(String(r.ticket).padStart(6, '0'))}</b></li>`).join('')}</ul></details>` : ''}`;
 }
-const SHEETS = { event: eventSheet, slot: slotSheet, how: howSheet, coming: comingSheet, draw: drawSheet, rules: () => `${sheetHead(tx('ev.v.rules'))}${rulesHtml('sheet')}` };
+const SHEETS = { detail: detailSheet, event: eventSheet, slot: slotSheet, how: howSheet, coming: comingSheet, draw: drawSheet, rules: () => `${sheetHead(tx('ev.v.rules'))}${rulesHtml('sheet')}` };
 
 const dialog = () => app()?.querySelector('.ev-sheet');
 let undrag = null;
@@ -643,7 +682,7 @@ function place(next, wanted, { back = false, focus = true, keep = false } = {}) 
   const top = app().getBoundingClientRect().top;
   if (top < 0) scrollTo({ top: Math.max(0, scrollY + top - 76), behavior: 'instant' });
   if (!focus) return;
-  const field = step === 'name' && next === 'host' && matchMedia('(pointer: fine)').matches && app().querySelector('.ev-form [name="name"]');
+  const field = next === 'host' && ['name', 'plan'].includes(step) && matchMedia('(pointer: fine)').matches && app().querySelector(`.ev-form [name="${step}"]`);
   (field || app().querySelector('.ev-at :is(h2, h3)[tabindex]'))?.focus({ preventScroll: true });
 }
 // Move to a screen, as a page of its own in the browser's history.
@@ -667,7 +706,8 @@ function restore() {
   try {
     const d = JSON.parse(sessionStorage.getItem(DRAFT));
     if (!d) return '';
-    form = { ...blank(), slot: String(d.slot || '') || null, type: Object.hasOwn(TYPES, d.type) ? d.type : null, name: String(d.name || '').slice(0, 28), co: (Array.isArray(d.co) ? d.co : []).slice(0, 2).map(String), fx: d.fx === true };
+    form = { ...blank(), slot: String(d.slot || '') || null, type: Object.hasOwn(TYPES, d.type) ? d.type : null, name: String(d.name || '').slice(0, 28), co: (Array.isArray(d.co) ? d.co : []).slice(0, 2).map(String),
+      plan: String(d.plan || '').slice(0, PLAN[1]), adult: typeof d.adult === 'boolean' ? d.adult : null, gives: typeof d.gives === 'boolean' ? d.gives : null, prize: String(d.prize || '').slice(0, PRIZE[1]) };
     return d.step;
   } catch { return ''; }
 }
@@ -728,7 +768,7 @@ async function send() {
   if (!form.rules) { complain(t('ev.err.rules')); app().querySelector('[name="rules"]')?.focus({ preventScroll: true }); return; }
   const { w, s } = findSlot(form.slot), asked = w.phase === 'asking';
   busy = 'send'; note = null; paint(['stage']);
-  const out = await post('request', { slot: form.slot, type: form.type, name: form.name, cohosts: form.co.map(x => x.trim()).filter(Boolean), explicit: form.type === 'dj' && form.fx, rules: form.rules });
+  const out = await post('request', { slot: form.slot, type: form.type, name: form.name, cohosts: form.co.map(x => x.trim()).filter(Boolean), ...details(form), rules: form.rules });
   busy = null;
   if (out.ok) {
     sent = { ...form, stub: true, asked, startsAt: s.startsAt, endsAt: s.endsAt, times: w.times };
@@ -742,6 +782,28 @@ async function send() {
   const to = STEP_FOR[out.code];
   if (to === 'when') { await refresh(); form.slot = null; }
   if (screen === 'host') complain(errorText(out, w), to);
+}
+// The answer to a moderator who asked for more.
+async function sendDetail() {
+  if (busy || !edit) return;
+  const { id } = edit, lacks = missing(edit), again = text => {
+    note = { kind: 'bad', at: 'detail', text };
+    if (open?.kind !== 'detail') return;
+    showSheet({ kind: 'detail', id });
+    const msg = dialog().querySelector('.ev-note.is-bad');
+    msg?.scrollIntoView({ block: 'nearest' });
+    if (msg && !calm()) mo?.shake(msg);
+  };
+  if (lacks) { again(t(`ev.err.${lacks}`)); return; }
+  busy = `detail:${id}`; note = null; showSheet({ kind: 'detail', id });
+  const out = await post('details', { id, ...details(edit) });
+  busy = null;
+  if (!out.ok && out.code !== 'gone') { again(errorText(out)); return; }
+  edit = null;
+  note = { kind: out.ok ? 'good' : 'bad', at: 'mine', text: out.ok ? t('ev.ok.detail') : errorText(out) };
+  dialog()?.close();
+  await refresh();
+  paint();
 }
 async function act(what, id) {
   const key = `${what}:${id}`, e = mine().find(x => x.id === id);
@@ -809,10 +871,8 @@ function bind() {
     else if (hit('week')) setWeek(d('week'));
     else if (hit('day')) { days[`${screen}:${screen === 'host' ? hostWeek : week}`] = Number(d('day')); paint([screen === 'host' ? 'stage' : 'board']); }
     else if (hit('pick')) {
-      const fresh = form.type !== d('pick');
       form.type = d('pick');
-      // A new DJ night still has to say whether its music is explicit.
-      go('host', fresh && form.type === 'dj' ? 'name' : nextStep());
+      go('host', nextStep());
     } else if (hit('step')) go('host', d('step'), { back: STEPS.indexOf(d('step')) < STEPS.indexOf(step) });
     else if (hit('back')) back();
     else if (hit('add')) { form.co.push(''); painted.stage = null; paint(['stage']); el.querySelector(`[name="co${form.co.length - 1}"]`)?.focus(); }
@@ -822,16 +882,30 @@ function bind() {
   });
   el.addEventListener('submit', e => {
     e.preventDefault();
-    if (e.target.dataset.form === 'send') { send(); return; }
-    if (nameLen() < 2) { complain(t('ev.err.name')); el.querySelector('[name="name"]')?.focus({ preventScroll: true }); } else go('host', 'send');
+    const which = e.target.dataset.form, focus = name => el.querySelector(`.ev-stage [name="${name}"]`)?.focus({ preventScroll: true });
+    if (which === 'send') send();
+    else if (which === 'detail') sendDetail();
+    else if (which === 'name' && nameLen() < 2) { complain(t('ev.err.name')); focus('name'); }
+    else if (which === 'plan' && missing(form)) { const lacks = missing(form); complain(t(`ev.err.${lacks}`)); focus(lacks === 'prize' ? (form.gives ? 'prize' : 'gives') : lacks); }
+    else go('host', nextStep());
   });
   el.addEventListener('input', e => {
-    const { name, value, checked } = e.target;
-    if (name === 'name') { form.name = value; el.querySelector('.ev-left').textContent = `${[...value].length}/28`; }
+    const { name, value, checked } = e.target, inSheet = e.target.form?.dataset.form === 'detail', f = inSheet ? edit : form;
+    if (!f) return;
+    // The warning has done its job once they start on an answer.
+    if (note?.kind === 'bad' && note.at !== 'mine') { note = null; e.target.form.querySelector('.ev-note.is-bad')?.remove(); }
+    const left = e.target.closest('.ev-field')?.querySelector('.ev-left');
+    if (left) left.textContent = `${[...value].length}/${e.target.maxLength}`;
+    if (name === 'name') form.name = value;
+    else if (name === 'plan' || name === 'prize') f[name] = value;
+    else if (name === 'adult' || name === 'gives') {
+      f[name] = value === 'yes';
+      if (name === 'gives' && f.gives) e.target.form.querySelector('[name="prize"]').focus({ preventScroll: true });
+    }
     else if (/^co[01]$/.test(name)) form.co[Number(name[2])] = value;
-    else if (name === 'fx') form.fx = checked;
     else if (name === 'rules') form.rules = checked;
     else return;
+    if (inSheet) return;
     // Typing never redraws the question, only the ticket beside it.
     painted.stage = null;
     paint(['ticket']);

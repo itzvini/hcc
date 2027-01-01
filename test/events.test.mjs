@@ -14,6 +14,7 @@ const OPENS = at('2026-01-12T05:00:00Z'); // Monday 00:00 in New York
 const WEEK = '2026-01-19';
 const T = R.weekTimes(WEEK);
 const HASH = `0x${'ab'.repeat(32)}`;
+const PLAN = { plan: 'An hour of house, then requests from the chat.', explicit: false, prize: null };
 
 // A club with its own clock. `go(ms)` moves it and lets everything that's due happen.
 function club({ opensAt = OPENS, holders = () => true, block = { number: 1, hash: HASH, at: T.draws + 11000 } } = {}) {
@@ -25,7 +26,8 @@ function club({ opensAt = OPENS, holders = () => true, block = { number: 1, hash
     isHolder: async w => holders(w),
   });
   c.go = async ms => { c.time = ms; await c.ev.tick(); };
-  c.ask = (name, slot, more = {}) => c.ev.request(who(name), { slot, type: 'dj', name: `${name} night`, rules: true, ...more });
+  c.ask = (name, slot, more = {}) => c.ev.request(who(name), { slot, type: 'dj', name: `${name} night`, ...PLAN, rules: true, ...more });
+  c.ok = (e, by = '900') => c.ev.bot({ action: 'approve', id: e.id, by });
   c.out = async kind => (await c.ev.bot({ action: 'pull' })).outbox.filter(o => !kind || o.kind === kind);
   c.see = (name, week = WEEK) => c.ev.view(name ? who(name) : null, week);
   return c;
@@ -98,6 +100,100 @@ test('event names: plain words only', () => {
   for (const bad of ['', 'x', '!!!', '<b>hi</b>', '@everyone', 'join discord.gg/abc', 'a`b', 'x'.repeat(29), 'hi\u202Eevil']) assert.equal(R.cleanName(bad), null, bad);
   assert.deepEqual(R.cleanPeople(['@MossBat', ' ', 'Luna_Fang']), ['MossBat', 'Luna_Fang']);
   for (const bad of ['MossBat', ['a b'], ['x1', 'x2', 'x3'], ['Moss', 'moss']]) assert.equal(R.cleanPeople(bad), null);
+});
+
+test('plans and prizes: any language, nothing hidden', () => {
+  const plan = t => R.cleanText(t, R.PLAN, true);
+  for (const ok of ['Três rodadas de trivia e uma foto.', 'شب موسیقی با \u200cدوستان و عکس گروهی', 'Two <b>sets</b> @ 9 & a photo']) assert.equal(plan(ok), ok);
+  assert.equal(plan('  First   part, one hour.\r\n\r\n\r\n\r\nThen\tphotos. '), 'First part, one hour.\n\nThen photos.');
+  assert.equal(plan('Goo \u202egnineve\u202c for everyone here'), 'Goo gnineve for everyone here');
+  for (const bad of ['', undefined, 'Just a party', '.'.repeat(40), 'x'.repeat(601)]) assert.equal(plan(bad), null, String(bad));
+  assert.equal(R.cleanText('5,000\nbubbles', R.PRIZE), '5,000 bubbles');
+});
+
+test('a request says what will happen, whether it is 18+, and what it gives away', async () => {
+  const c = club(), ask = more => c.ask('Luna', `${WEEK}-0`, more);
+  await fails(ask({ plan: 'Too short' }), 'plan');
+  await fails(ask({ explicit: undefined }), 'adult');       // a skipped question isn't a no
+  await fails(ask({ prize: undefined }), 'prize');
+  await fails(ask({ prize: ' ' }), 'prize');
+  const e = await ask({ type: 'hangout', explicit: true, prize: 'Three bubbles for the best look' });
+  assert.deepEqual([e.explicit, e.prize, e.plan, e.review, e.ok], [true, 'Three bubbles for the best look', PLAN.plan, 'waiting', false]); // 18+ isn't only for DJs
+  const cue = (await c.out('booking'))[0];
+  assert.equal(cue.to, 'mods');
+  assert.deepEqual([cue.payload.event.status, cue.payload.event.plan, cue.payload.event.explicit, cue.payload.again], ['asked', PLAN.plan, true, false]);
+});
+
+test('nobody sees a name, a plan or a prize before a moderator approved it', async () => {
+  const c = club();
+  const e = await c.ask('Luna', `${WEEK}-0`, { prize: 'Ten roses' });
+  await c.go(T.closes); await c.go(T.draws + 10 * MIN);
+  const slot = async () => (await c.see()).slots[0].event;
+  let seen = await slot();
+  assert.deepEqual([seen.status, seen.ok, seen.name, seen.plan, seen.prize, seen.host.name], ['booked', false, null, null, null, 'Luna']);
+  assert.equal((await c.see()).draw.rows[0].name, null);
+  assert.equal((await c.see('Luna')).mine.events[0].name, 'Luna night');
+  const start = T.starts + 9 * HOUR;
+  await c.go(start - 20 * HOUR);
+  assert.equal((await c.out('unread')).length, 1);          // the team is told once more
+  await c.go(start - 20 * MIN);
+  assert.equal((await c.out('soon')).length, 0);            // and the club isn't called to it
+  await c.ok(e);
+  await c.go(start - 19 * MIN);
+  assert.equal((await c.out('soon'))[0].payload.event.plan, PLAN.plan);
+  seen = await slot();
+  assert.deepEqual([seen.ok, seen.name, seen.plan, seen.prize], [true, 'Luna night', PLAN.plan, 'Ten roses']);
+  await fails(c.ok(e), 'answered');
+});
+
+test('a moderator can ask for more, and the request keeps its place', async () => {
+  const c = club();
+  const e = await c.ask('Luna', `${WEEK}-0`);
+  const details = (name, more = {}) => c.ev.details(who(name), e.id, { ...PLAN, plan: 'House, techno, then a group photo at ten.', ...more });
+  await fails(details('Luna'), 'gone');                     // not while someone may be reading it
+  await fails(c.ev.bot({ action: 'more', id: e.id, note: ' ', by: '900' }), 'note');
+  await c.ev.bot({ action: 'more', id: e.id, note: 'Which music?', by: '900' });
+  await fails(c.ev.bot({ action: 'more', id: e.id, note: 'Again', by: '901' }), 'answered');
+  const dm = (await c.out('more'))[0];
+  assert.deepEqual([dm.to, dm.payload.note], ['dm:d-luna', 'Which music?']);
+  let mine = (await c.see('Luna')).mine.events[0];
+  assert.deepEqual([mine.status, mine.review, mine.note], ['asked', 'more', 'Which music?']);
+  await c.go(T.closes);                                      // the list is closed, and it still counts
+  await fails(details('Moss'), 'gone');
+  await fails(details('Luna', { explicit: null }), 'adult');
+  await details('Luna', { explicit: true });
+  mine = (await c.see('Luna')).mine.events[0];
+  assert.deepEqual([mine.review, mine.note, mine.explicit, mine.status], ['waiting', null, true, 'asked']);
+  const again = (await c.out('booking')).filter(o => o.payload.again);
+  assert.deepEqual(again.map(o => o.payload.event.plan), ['House, techno, then a group photo at ten.']);
+  await c.ok(e);
+  assert.equal((await c.out('approved'))[0].payload.draws, T.draws);
+  await fails(details('Luna'), 'gone');
+  await c.go(T.draws + 10 * MIN);
+  assert.equal((await c.see()).slots[0].event.name, 'Luna night');
+});
+
+test('nobody answers their own request, or one for a time they want', async () => {
+  const c = club();
+  const e = await c.ask('Luna', `${WEEK}-0`, { cohosts: ['Tiny'] });
+  await c.ask('Moss', `${WEEK}-0`);
+  for (const by of ['d-luna', 'd-tiny', 'd-moss']) {
+    await fails(c.ok(e, by), 'inside');
+    await fails(c.ev.bot({ action: 'more', id: e.id, note: 'Why?', by }), 'inside');
+    await fails(c.ev.bot({ action: 'refuse', id: e.id, rule: 3, by }), 'inside');
+  }
+  await c.ok(e, 'd-grub');
+});
+
+test('a request from before plans existed can still be finished', async () => {
+  const c = club();
+  const e = await c.ask('Luna', `${WEEK}-0`);
+  await c.store.tx(async ops => { const row = await ops.get('events', e.id); for (const k of ['plan', 'prize', 'review', 'reads']) delete row[k]; await ops.put('events', row); });
+  assert.equal((await c.see('Luna')).mine.events[0].review, 'more');
+  await fails(c.ok(e), 'noplan');
+  await c.ev.details(who('Luna'), e.id, PLAN);
+  assert.equal((await c.out('booking')).length, 2);
+  await c.ok(e);
 });
 
 test('the one request for a slot gets it, and one slot holds one event', async () => {
@@ -218,8 +314,8 @@ test('a co-host who never said yes isn\'t one', async () => {
 
 test('only holders, and only with the rules ticked', async () => {
   const c = club({ holders: w => w !== 'w-luna' });
-  await fails(c.ev.request({ ...who('Luna'), holder: false }, { slot: `${WEEK}-0`, type: 'dj', name: 'Nope', rules: true }), 'holder');
-  await fails(c.ev.request({ ...who('Luna'), hr: null }, { slot: `${WEEK}-0`, type: 'dj', name: 'Nope', rules: true }), 'link');
+  await fails(c.ev.request({ ...who('Luna'), holder: false }, { slot: `${WEEK}-0`, type: 'dj', name: 'Nope', ...PLAN, rules: true }), 'holder');
+  await fails(c.ev.request({ ...who('Luna'), hr: null }, { slot: `${WEEK}-0`, type: 'dj', name: 'Nope', ...PLAN, rules: true }), 'link');
   await fails(c.ask('Luna', `${WEEK}-0`, { rules: false }), 'rules');
   await fails(c.ask('Luna', `${WEEK}-0`, { type: 'constructor' }), 'type');
   await c.ask('Luna', `${WEEK}-0`); // sells everything before the draw
@@ -330,12 +426,13 @@ test('a refusal names a rule, and the slot opens again', async () => {
 
 test('the team\'s dates: 30 days\' notice, and never over someone\'s event', async () => {
   const c = club();
-  const staff = (startsAt, kind = 'club') => c.ev.bot({ action: 'staff', kind, name: 'Club Night', startsAt, hours: 3, by: '1' });
+  const staff = (startsAt, kind = 'club', council = true) => c.ev.bot({ action: 'staff', kind, name: 'Club Night', startsAt, hours: 3, council, by: '1' });
   await fails(staff(OPENS + 20 * DAY), 'notice');
   const when = R.nyTime('2026-02-14', 18);
+  await fails(staff(when, 'club', false), 'council');    // coins to give away: the Council first
   await staff(when);
   await fails(staff(when + HOUR), 'taken');
-  await staff(OPENS + 5 * DAY, 'show'); // a Highrise Live show is only a note on the calendar
+  await staff(OPENS + 5 * DAY, 'show', false); // a Highrise Live show is only a note on the calendar
   c.time = R.weekTimes('2026-02-09').opens + HOUR;
   await fails(c.ask('Luna', '2026-02-14-3'), 'taken');
   await fails(c.ask('Luna', '2026-02-14-4'), 'slot');
@@ -371,7 +468,7 @@ test('the bot learns what it can act on, and the words of the rules', async () =
 
 test('each message goes out once, and a late one not at all', async () => {
   const c = club();
-  await c.ask('Luna', `${WEEK}-0`, { explicit: true });
+  await c.ok(await c.ask('Luna', `${WEEK}-0`, { explicit: true }));
   await c.go(T.closes); await c.go(T.closes + MIN);
   assert.equal((await c.out('list')).length, 1);
   await c.go(T.draws + 10 * MIN);
