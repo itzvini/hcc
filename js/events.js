@@ -1,12 +1,14 @@
 // Club events (/events): the club world's calendar. Members ask for a slot, a public draw
 // settles the ones two people want, and the page shows how each was decided.
 //
-// Four screens, each with an address of its own and each short enough to fit one screen:
+// Five screens, each with an address of its own and each short enough to fit one screen:
 //   /events        what's on, week by week
-//   /events/host   asking for a slot, one question at a time: when, what, name, send
+//   /events/host   asking for a slot, one question at a time: when, what, name, plan, send.
+//                  A Club Night or a major goes through the same five, with a month to pick from.
 //   /events/yours  requests, invites and points
+//   /events/guide  each kind of event: what it is, how it works, its limits
 //   /events/rules  the rules and what breaking one costs
-// Anything longer (one event, the draw, how it works) opens in a sheet over the page.
+// Anything longer (one event, the draw, the week's dates) opens in a sheet over the page.
 //
 // The server owns every rule (lib/events.js). This file draws what it says and puts its
 // answers into words: a refusal arrives as a code, never as display text. Times arrive in
@@ -26,7 +28,7 @@ const phone = () => matchMedia('(max-width: 860px)').matches;
 
 const WORLD_URL = 'https://high.rs/world?id=6b2b214d1b0bd0c79abd66a2';
 const VERIFY_URL = 'https://support.highrise.game/en/articles/17758768-what-are-18-verified-only-rooms-and-worlds';
-const HOUR = 3600000, DAY = 24 * HOUR, LEAD = 6 * HOUR, ACCESS = HOUR;
+const HOUR = 3600000, DAY = 24 * HOUR, LEAD = 48 * HOUR, REST = 5 * DAY, ACCESS = HOUR;
 const NY = 'America/New_York';
 
 // The motion layer, bound late: if it never loads, everything here still works.
@@ -47,10 +49,17 @@ const ICON = {
   club: '<path d="M4 18 3 8l5 4 4-7 4 7 5-4-1 10z"/>',
   show: '<rect x="3.5" y="7" width="17" height="12" rx="2.5"/><path d="m8.5 3.5 3.5 3.5 3.5-3.5M10.5 10.8v4.4l3.7-2.2z"/>',
   back: '<path d="m14.5 6-6 6 6 6"/>', next: '<path d="m9.5 6 6 6-6 6"/>', close: '<path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>',
+  hold: '<path d="M7.5 4.5h9L21 10l-9 10L3 10z"/><path d="M3 10h18M9 10l3 10 3-10"/>',
+  rest: '<rect x="4" y="5.5" width="16" height="14" rx="3"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/>',
+  co: '<circle cx="9" cy="8.5" r="3.2"/><path d="M3 19c.4-3.4 2.9-5.2 6-5.2s5.6 1.8 6 5.2M15.5 5.7a3.2 3.2 0 0 1 0 5.6M17.6 14.3c2 .7 3.2 2.3 3.4 4.7"/>',
+  early: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.2V12l3.2 2"/>',
   plus: '<path d="M12 5.5v13M5.5 12h13"/>', check: '<path d="m5.5 12.5 4.3 4.3 8.7-9.3"/>',
 };
 ICON.major = ICON.club;
 const icon = name => `<svg class="ev-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[name] || ICON.other}</svg>`;
+// A Club Night or a major: no slot and no draw, the Council decides. Members can propose one.
+const BIG = ['club', 'major'];
+const isBig = e => BIG.includes(e.kind);
 const look = e => (e.kind === 'community' ? e.type : e.kind);
 const typeName = e => t(`ev.t.${look(e)}`);
 // A moderator reads a name before the calendar shows it. Until then the event goes by its type.
@@ -58,7 +67,7 @@ const shown = e => e.name || typeName(e);
 
 const STEPS = ['when', 'what', 'name', 'plan', 'send'];
 const PLAN = [20, 600]; // as in lib/events.js
-const PATHS = { cal: '/events', host: '/events/host', yours: '/events/yours', rules: '/events/rules' };
+const PATHS = { cal: '/events', host: '/events/host', yours: '/events/yours', guide: '/events/guide', rules: '/events/rules' };
 
 let data = null;        // the newest answer from /api/events, { error: true }, or null before the first
 const weeks = {};       // every week we hold, by its Monday
@@ -66,8 +75,11 @@ let screen = 'cal';     // one of PATHS
 let step = 'when';      // on the host screen: one of STEPS, or 'done'
 let week = null;        // the week on the calendar
 let hostWeek = null;    // the week in the first question
+let month = null;       // and for a Club Night or a major: the month on show, "2027-03"
+let day = null;         // the day picked in it
 const days = {};        // on a phone: the day on show, by screen and week
 let open = null;        // the sheet on show: { kind, ... }
+let card = 'community'; // on a phone: which card of the guide shows
 let half = 'rules';     // on a phone: which half of the rules screen shows
 let busy = null;        // the action on its way: 'send', or `${what}:${event id}`
 let armed = null;       // an action waiting for its second tap
@@ -77,7 +89,7 @@ let sent = null;        // what was just sent, for the last screen
 let form = blank();
 let edit = null;        // the answers in the sheet for a request the team asked about
 let clock = 0;
-function blank() { return { slot: null, type: null, name: '', co: [], plan: '', adult: null, rules: false }; }
+function blank() { return { kind: 'community', slot: null, type: null, name: '', hours: 2, co: [], plan: '', adult: null, rules: false }; }
 
 /* ---------------------------------------------------------------- times */
 
@@ -93,9 +105,18 @@ const hm = (ms, zone) => neat(fmt(ms, { hour: 'numeric', minute: '2-digit' }, zo
 const brief = ms => neat(fmt(ms, { weekday: 'short', hour: 'numeric', minute: '2-digit' }));
 const dated = ms => neat(fmt(ms, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }));
 const long = ms => neat(fmt(ms, { weekday: 'long', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }));
+// Inside a week the day's name is enough. Further off it needs its date.
+const near = ms => (ms - now() > 6 * DAY ? dated : brief)(ms);
 // Most languages write weekdays small, which reads wrong at the start of a line.
 const up = s => s.charAt(0).toLocaleUpperCase(getCurrentLang()) + s.slice(1);
 const span = e => `${fmt(e.startsAt, { weekday: 'long', month: 'short', day: 'numeric' })}, ${hm(e.startsAt)}\u00a0–\u00a0${hm(e.endsAt)}`;
+// The moment New York's clocks show `hour` on `date`. Asked twice, as in lib/events.js.
+function nyTime(date, hour) {
+  const want = Date.parse(`${date}T00:00:00Z`) + hour * HOUR;
+  let at = want;
+  for (let i = 0; i < 2; i++) at += want - Date.parse(`${new Date(at).toLocaleString('sv-SE', { timeZone: NY }).replace(' ', 'T')}Z`);
+  return at;
+}
 const isoDay = (ms, zone) => new Date(ms).toLocaleDateString('en-CA', zone ? { timeZone: zone } : undefined);
 const plusWeek = (monday, by) => new Date(Date.parse(`${monday}T00:00:00Z`) + by * 7 * DAY).toISOString().slice(0, 10);
 const dates = w => {
@@ -112,18 +133,54 @@ function until(ms) {
 /* ---------------------------------------------------------------- what the reader can do */
 
 const liveWeeks = () => data.live.map(w => weeks[w]).filter(Boolean);
-const weekName = w => t(w.week === data.here ? 'ev.w.here' : w.week === plusWeek(data.here, 1) ? 'ev.w.next' : w.week > data.here ? 'ev.w.then' : 'ev.a.prev');
+// "This week", "Next week", "In 3 weeks".
+function weekName(w) {
+  const n = Math.round((Date.parse(w.week) - Date.parse(data.here)) / (7 * DAY));
+  if (n < 2) return t(n < 0 ? 'ev.a.prev' : n ? 'ev.w.next' : 'ev.w.here');
+  try { return up(new Intl.RelativeTimeFormat(getCurrentLang(), { numeric: 'always' }).format(n, 'week')); } catch { return ''; }
+}
 const findSlot = id => { const w = id && liveWeeks().find(x => x.slots.some(s => s.slot === id)); return w ? { w, s: w.slots.find(s => s.slot === id) } : null; };
+// A time for a Club Night or a major: "2027-04-10-3", like a slot, but on any day.
+function bigSlot(id) {
+  const m = /^(\d{4}-\d{2}-\d{2})-([0-3])$/.exec(id || '');
+  if (!m) return null;
+  const startsAt = nyTime(m[1], data.big.hours[m[2]]);
+  return { slot: id, startsAt, endsAt: startsAt + 2 * HOUR };
+}
+const isFull = at => data.big.full[form.kind].includes(at);
+// Why it can't be proposed, in words, or ''.
+function bigBlock(s) {
+  const on = s.slot.slice(0, 10), { from, to, taken } = data.big;
+  if (on < from[form.kind] || on > to) return t(`ev.mo.far.${form.kind}`);
+  if (isFull(on.slice(0, 7))) return t(`ev.x.full.${form.kind}`);
+  if (taken.some(e => e.startsAt < s.endsAt && e.endsAt > s.startsAt)) return t('ev.mo.taken');
+  const rest = restUntil(s);
+  return rest ? say('ev.f.rest', { when: long(rest) }) : '';
+}
+// The time chosen in the form, if it can still be had.
+function picked() {
+  if (isBig(form)) { const s = bigSlot(form.slot); return s && !bigBlock(s) ? s : null; }
+  const at = findSlot(form.slot);
+  return at && can(at.w, at.s) ? at.s : null;
+}
+// How long the event runs: what the host picked, or as long as the slot allows.
+const lasts = s => Math.min(form.hours, s?.hours || 2);
+const hoursText = n => { try { return new Intl.NumberFormat(getCurrentLang(), { style: 'unit', unit: 'hour', unitDisplay: 'long' }).format(n); } catch { return `${n} h`; } };
 const mine = () => data.mine?.events || [];
+const proposed = () => mine().find(e => e.status === 'proposed' && e.role === 'host');
 const mineOn = slot => mine().find(e => !e.invited && e.slot === slot && ['asked', 'booked', 'missed', 'stopped'].includes(e.status));
-const waiting = slot => mine().find(e => e.status === 'asked' && !e.invited && Math.abs(e.startsAt - slot.startsAt) < 14 * DAY);
-const secondWeek = () => liveWeeks().find(w => w.phase === 'second' && w.mine?.second);
-const invites = () => mine().filter(e => e.invited && ['asked', 'booked'].includes(e.status));
-const asksMore = () => mine().filter(e => e.role === 'host' && e.review === 'more' && ['asked', 'booked'].includes(e.status) && e.startsAt > now());
+const waiting = slot => mine().find(e => e.status === 'asked' && !e.invited && Math.abs(e.startsAt - slot.startsAt) < REST);
+const secondWeek = () => liveWeeks().find(w => w.phase === 'second' && w.second);
+// A day more than a month ahead: nobody can ask for it yet.
+const far = slot => slot.slot.slice(0, 10) > data.askTo;
+const isOpen = e => ['asked', 'booked', 'proposed'].includes(e.status);
+const invites = () => mine().filter(e => e.invited && isOpen(e));
+const asksMore = () => mine().filter(e => e.role === 'host' && e.review === 'more' && isOpen(e) && e.startsAt > now());
 // When someone rests until, for a given slot, or 0.
 function restUntil(slot) {
-  const on = (data.mine?.rest || []).find(at => Math.abs(at - slot.startsAt) < 14 * DAY);
-  return on ? on + 14 * DAY : 0;
+  let from = 0;
+  for (const on of [...(data.mine?.rest || [])].sort((a, b) => a - b)) if (Math.abs(on - (from || slot.startsAt)) < REST) from = on + REST;
+  return from;
 }
 function blockText(b) {
   if (b.why === 'points') return b.until ? say('ev.b.points', { when: long(b.until) }) : t('ev.b.points.open');
@@ -137,17 +194,19 @@ function slotBlock(w, slot) {
   if (slot.over || now() > slot.startsAt) return t('ev.x.over');
   if (p === 'soon') return soonText(w);
   if (p === 'list') return t('ev.x.list');
+  if (far(slot)) return t('ev.x.far');
   if (p !== 'asking' && slot.startsAt - now() < LEAD) return t('ev.x.late');
   if (!v.authenticated) return '';
   if (v.holder && data.mine?.block) return blockText(data.mine.block);
-  if (p === 'second' && v.holder && !w.mine?.second) return say('ev.x.second', { when: long(w.times.free) });
+  if (p === 'second' && v.holder && !w.second) return say('ev.x.second', { when: long(w.times.free) });
   if (waiting(slot)) return t('ev.x.one');
   const rest = restUntil(slot);
   return rest ? say('ev.f.rest', { when: long(rest) }) : '';
 }
 const can = (w, s) => s.takes && !mineOn(s.slot) && !slotBlock(w, s);
 
-// What stands between the reader and hosting at all: a gate to pass, a reason, or null.
+// What stands between the reader and hosting: a gate to pass, a reason, or null. With `kinds`
+// the reason is only about this kind of event, so the other kinds stay within reach.
 function hostStop() {
   const v = data.viewer, all = liveWeeks();
   if (all.every(w => w.phase === 'soon')) return { text: soonText(all[0]), how: true };
@@ -155,15 +214,15 @@ function hostStop() {
   if (!v.linked) return { gate: 'link' };
   if (!v.holder) return { gate: 'holder' };
   if (data.mine?.block) return { text: blockText(data.mine.block), yours: true };
+  if (isBig(form)) return proposed() ? { text: t('ev.x.proposed'), yours: true, kinds: true } : null;
   const free = all.flatMap(w => w.slots.filter(s => s.takes).map(s => slotBlock(w, s)));
-  return free.length && free.every(Boolean) ? { text: free[0], yours: true } : null;
+  return free.length && free.every(Boolean) ? { text: free[0], yours: true, kinds: true } : null;
 }
-// The week the first question opens on: the one that takes requests, or has room. At the
-// opening there are weeks before the first draw, and the nearest one with room comes first.
+// The week the first question opens on: the one they pick first in, or the nearest with a real
+// choice of times, or with any at all.
 function askWeek() {
-  const all = liveWeeks(), last = all.at(-1), room = all.find(w => w.slots.some(s => can(w, s)));
-  if (all.length < 3 && last && (last.phase === 'asking' || secondWeek() === last)) return last.week;
-  return (room || last)?.week || data.here;
+  const all = liveWeeks(), room = (w, least) => w.slots.filter(s => can(w, s)).length >= least;
+  return (secondWeek() || all.find(w => room(w, 7)) || all.find(w => room(w, 1)) || all[1] || all[0])?.week || data.here;
 }
 
 // A code from the server, in words.
@@ -173,7 +232,10 @@ function errorText(out, w) {
   if (code === 'rest') return say('ev.f.rest', { when: long(out.from) });
   if (code === 'list') return t('ev.x.list');
   if (code === 'second') return say('ev.x.second', { when: long((w || data).times.free) });
-  if (code === 'late' || code === 'one') return t(`ev.x.${code}`);
+  if (['late', 'one', 'proposed'].includes(code)) return t(`ev.x.${code}`);
+  if (['full', 'far'].includes(code) && isBig(form)) return t(`ev.${code === 'full' ? 'x.full' : 'mo.far'}.${form.kind}`);
+  if (code === 'far') return t('ev.x.far');
+  if (code === 'hours') return say('ev.f.long.p', { hours: hoursText(findSlot(form.slot)?.s.hours || 2) });
   if (code === 'holder' || code === 'link') return t(`ev.g.${code}.p`);
   if (code === 'signin') return t('ev.g.signin.h');
   if (code === 'soon' || code === 'week') return t('ev.ph.soon.none');
@@ -181,7 +243,7 @@ function errorText(out, w) {
   return t('ev.err.net');
 }
 // Which question an answer like that belongs to.
-const STEP_FOR = { plan: 'plan', adult: 'plan', name: 'name', cohosts: 'name', nobody: 'name', self: 'name', taken: 'when', gone: 'when', list: 'when', second: 'when', late: 'when', one: 'when', rest: 'when', week: 'when' };
+const STEP_FOR = { plan: 'plan', adult: 'plan', name: 'name', hours: 'name', cohosts: 'name', nobody: 'name', self: 'name', taken: 'when', gone: 'when', list: 'when', second: 'when', late: 'when', one: 'when', rest: 'when', week: 'when', far: 'when', full: 'when', proposed: 'when' };
 
 /* ---------------------------------------------------------------- small pieces */
 
@@ -191,13 +253,14 @@ const noteHtml = at => (note?.at === at ? `<div class="ev-note is-${note.kind}" 
 const warn18 = () => `<div class="ev-adult"><b>${tx('ev.18.h')}</b><p>${tx('ev.18.p')}</p><a href="${VERIFY_URL}" target="_blank" rel="noopener noreferrer">${tx('ev.18.a')}</a></div>`;
 const art = name => (Object.hasOwn(TYPES, name) ? `<img class="ev-art" src="/assets/events/${name}.webp" alt="" width="640" height="400">` : `<img class="ev-art" src="/assets/events/club.webp" alt="" width="1600" height="900">`);
 const clubBtn = (cls = '') => `<a class="ev-btn ${cls}" href="${WORLD_URL}" target="_blank" rel="noopener noreferrer">${tx('ev.open')}</a>`;
-const goBtn = (to, label, cls = '') => `<a class="ev-btn ${cls}" href="${esc(langHref(PATHS[to]))}" data-view="${to}">${tx(label)}</a>`;
+const goBtn = (to, label, cls = '', kind = '') => `<a class="ev-btn ${cls}" href="${esc(langHref(PATHS[to]))}" data-view="${to}"${kind ? ` data-kind="${kind}"` : ''}>${tx(label)}</a>`;
+const guideLink = () => `<a class="ev-link" href="${esc(langHref(PATHS.guide))}" data-view="guide">${tx('ev.hw.h')}</a>`;
 const openBtn = (kind, label, cls = 'ev-link', at = '') => `<button type="button" class="${cls}" data-open="${kind}"${at ? ` data-at="${esc(at)}"` : ''}>${tx(label)}</button>`;
 
 function phaseText(w) {
   const p = w.phase, times = w.times;
   if (p === 'soon') return soonText(w);
-  if (p === 'asking') return say('ev.ph.asking', { when: brief(times.closes) });
+  if (p === 'asking') return say('ev.ph.asking', { when: near(times.closes) });
   if (p === 'list') return now() < times.draws ? say('ev.ph.list', { draw: brief(times.draws) }) : t('ev.ph.list.late');
   if (p === 'second') return say('ev.ph.second', { when: brief(times.free) });
   return t(`ev.ph.${p}`);
@@ -255,9 +318,13 @@ function weekHtml(at) {
   const all = liveWeeks(), shown = weeks[at];
   if (shown && !all.includes(shown)) all.unshift(shown);      // a past week, from an old link
   if (all.length < 2) return `<strong class="ev-week-one">${esc(dates(all[0]))}</strong>`;
-  return `<div class="ev-week" role="group" aria-label="${tx('ev.a.cal')}">${all.map(w => `<button type="button" data-week="${esc(w.week)}" aria-pressed="${w.week === at}"><b>${esc(weekName(w))}</b><span>${esc(dates(w))}</span></button>`).join('')}</div>`;
+  const i = all.indexOf(shown);
+  const turn = (by, name) => { const to = all[i + by]; return `<button type="button" class="ev-arrow" data-turn="${name}" data-week="${esc(to?.week || '')}" aria-label="${tx(`ev.a.${name}`)}${to ? `: ${esc(dates(to))}` : ''}" ${to ? '' : 'disabled'}>${icon(by < 0 ? 'back' : 'next')}</button>`; };
+  return `<div class="ev-weeks" role="group" aria-label="${esc(`${weekName(shown)}, ${dates(shown)}`)}">${turn(-1, 'prev')}<span><b>${esc(weekName(shown))}</b>${esc(dates(shown))}</span>${turn(1, 'next')}</div>`;
 }
 
+// A slot nobody can take now: over, not open yet, or too close.
+const shutKey = (w, s) => (s.startsAt < now() ? 'ev.s.over' : far(s) || ['soon', 'list', 'second'].includes(w.phase) ? 'ev.s.later' : 'ev.s.closed');
 // One slot. On a phone its own time shows; on a wide screen the row's label has it.
 function cell(w, s) {
   const e = s.event, my = mineOn(s.slot);
@@ -269,7 +336,7 @@ function cell(w, s) {
   } else if (my) { cls = 'is-mine is-asked'; top = my.name; sub = t('ev.s.mine'); }
   else if (can(w, s)) { cls = `is-free${s.asked ? ' is-asked' : ''}`; top = s.asked ? say('ev.s.asked', { n: s.asked }) : t('ev.s.free'); act = t(w.phase === 'asking' ? 'ev.s.ask' : 'ev.s.book'); }
   else if (s.asked) { cls = 'is-asked'; top = say('ev.s.asked', { n: s.asked }); sub = ''; }
-  else { cls = 'is-shut'; top = t(s.startsAt < now() ? 'ev.s.over' : ['soon', 'list', 'second'].includes(w.phase) ? 'ev.s.later' : 'ev.s.closed'); sub = ''; }
+  else { cls = 'is-shut'; top = t(shutKey(w, s)); sub = ''; }
   const e2 = e || my;
   const when = `${fmt(s.startsAt, { weekday: 'long', month: 'short', day: 'numeric' })}, ${hm(s.startsAt)}`;
   return `<button type="button" class="ev-slot ${cls}" ${e2 ? `data-type="${esc(look(e2))}"` : ''} data-slot="${esc(s.slot)}" data-in="${esc(w.week)}" aria-label="${esc(`${when}: ${top}${e2?.explicit ? ', 18+' : ''}${act || sub ? `, ${act || sub}` : ''}`)}"${screen === 'host' && form.slot === s.slot ? ' aria-current="true"' : ''}>
@@ -311,7 +378,7 @@ const phaseHtml = w => `<p class="ev-phase is-${esc(w.phase)}"><i aria-hidden="t
 function boardHtml() {
   const w = weeks[week];
   return `
-    <div class="ev-board-top">${weekHtml(week)}<div class="ev-links">${w.draw ? openBtn('draw', w.draw.drawnAt ? 'ev.dr.a' : 'ev.dr.a.list') : ''}${openBtn('how', 'ev.hw.h')}</div></div>
+    <div class="ev-board-top">${weekHtml(week)}<div class="ev-links">${w.draw ? openBtn('draw', w.draw.drawnAt ? 'ev.dr.a' : 'ev.dr.a.list') : ''}${guideLink()}</div></div>
     ${phaseHtml(w)}${gridHtml(w)}`;
 }
 
@@ -324,8 +391,7 @@ const missing = f => (!within(f.plan, PLAN) ? 'plan' : f.adult === null ? 'adult
 const details = f => ({ plan: f.plan.trim(), explicit: f.adult });
 // The furthest question whose answers are all in place.
 function reach() {
-  const at = findSlot(form.slot);
-  if (!at || !can(at.w, at.s)) return 0;
+  if (!picked()) return 0;
   return !form.type ? 1 : nameLen() < 2 ? 2 : missing(form) ? 3 : 4;
 }
 function fits(wanted) {
@@ -338,29 +404,60 @@ let ticketType = '';
 function ticketHtml() {
   const stop = step === 'done' ? null : hostStop();
   // With one event already on its way, the ticket is that one.
-  const own = stop?.yours && mine().find(e => !e.invited && ['asked', 'booked'].includes(e.status));
-  const f = step === 'done' && sent ? sent : own ? { ...blank(), type: own.type, name: own.name, plan: own.plan || '', adult: own.explicit, startsAt: own.startsAt, asked: own.status === 'asked', ok: own.ok, stub: true } : form;
-  const at = f.startsAt ? f : findSlot(f.slot)?.s, lock = step === 'done' || !!stop;
-  ticketType = f.type || '';
+  const own = stop?.yours && (isBig(form) ? proposed() : mine().find(e => !e.invited && ['asked', 'booked'].includes(e.status)));
+  const f = step === 'done' && sent ? sent : own ? { ...blank(), kind: own.kind, council: own.status === 'proposed', type: own.type, name: own.name, plan: own.plan || '', adult: own.explicit, startsAt: own.startsAt, endsAt: own.endsAt, asked: own.status === 'asked', ok: own.ok, stub: true } : form;
+  const at = f.startsAt ? f : isBig(f) ? bigSlot(f.slot) : findSlot(f.slot)?.s, lock = step === 'done' || !!stop;
+  // The Council's yes sets how long a Club Night or a major runs, so only the start shows.
+  const ends = !at || isBig(f) ? 0 : f.endsAt || at.startsAt + lasts(at) * HOUR;
+  ticketType = isBig(f) ? f.kind : f.type || '';
   const line = (name, key, value, more = '') => `<${lock ? 'div' : 'button type="button"'} class="ev-line ${value ? 'is-set' : ''} ${step === name && !lock ? 'is-here' : ''}" ${lock ? '' : `data-step="${name}" ${STEPS.indexOf(name) > reach() ? 'disabled' : ''}`}><small>${tx(key)}</small>${value ? `<b>${value}</b>` : '<i class="ev-blank"></i>'}${value && more ? `<span>${more}</span>` : ''}</${lock ? 'div' : 'button'}>`;
   const co = f.co.map(s => s.trim()).filter(Boolean).join(', ');
   return `
-    <div class="ev-ticket-art">${art(f.type || (at ? 'hangout' : 'club'))}</div>
+    <div class="ev-ticket-art">${art(f.type || (at && !isBig(f) ? 'hangout' : 'club'))}</div>
     <div class="ev-ticket-in">
-      <span class="ev-cap">${f.type ? icon(f.type) : ''}${tx('ev.k.h')}</span>
-      ${line('when', 'ev.k.when', at ? `${esc(fmt(at.startsAt, { weekday: 'short', month: 'short', day: 'numeric' }))}, ${esc(hm(at.startsAt))}` : '', at ? inNY(at, 'i') : '')}
+      <span class="ev-cap">${ticketType ? icon(ticketType) : ''}${tx(isBig(f) ? `ev.t.${f.kind}` : 'ev.k.h')}</span>
+      ${line('when', 'ev.k.when', at ? `${esc(fmt(at.startsAt, { weekday: 'short', month: 'short', day: 'numeric' }))}, ${esc(hm(at.startsAt))}${ends ? `\u00a0–\u00a0${esc(hm(ends))}` : ''}` : '', at ? inNY(at, 'i', ends) : '')}
       ${line('what', 'ev.k.what', f.type ? tx(`ev.t.${f.type}`) : '')}
       ${line('name', 'ev.k.name', f.name.trim() ? esc(f.name.trim()) + tag18({ explicit: f.adult === true }) : '', co ? `+ ${esc(co)}` : '')}
       ${line('plan', 'ev.k.plan', f.plan.trim() ? `<span class="ev-line-plan">${esc(f.plan.trim())}</span>` : '')}
     </div>
-    ${f.stub ? `<div class="ev-stub">${icon('check')}${tx(f.asked ? 'ev.m.asked' : f.ok ? 'ev.m.booked' : 'ev.m.waits')}</div>` : ''}`;
+    ${f.stub ? `<div class="ev-stub">${icon('check')}${tx(f.council ? 'ev.m.council' : f.asked ? 'ev.m.asked' : f.ok ? 'ev.m.booked' : 'ev.m.waits')}</div>` : ''}`;
 }
 
 const head = (key, more = '') => `<h3 class="ev-q" tabindex="-1">${tx(key)}</h3>${more}`;
+const kindsHtml = () => `<div class="ev-week ev-kinds" role="group" aria-label="${tx('ev.kd.a')}">${['community', ...BIG].map(k => `<button type="button" data-kind="${k}" aria-pressed="${form.kind === k}"><b>${tx(isBig({ kind: k }) ? `ev.t.${k}` : 'ev.kd.own')}</b><span>${tx(`ev.kd.${k}.p`)}</span></button>`).join('')}</div>`;
+// Another kind of event: what's typed stays, the time doesn't.
+function setKind(kind) {
+  if (kind !== form.kind) Object.assign(form, { kind, slot: null });
+  month = day = note = null;
+}
+// A month to pick from, and the four times of the day picked. The days are New York's.
+function monthHtml() {
+  const { to, hours } = data.big, from = data.big.from[form.kind], all = [];
+  for (let m = from.slice(0, 7); m <= to.slice(0, 7);) { all.push(m); const d = new Date(`${m}-15T12:00:00Z`); d.setUTCMonth(d.getUTCMonth() + 1); m = d.toISOString().slice(0, 7); }
+  if (!all.includes(month)) month = all.find(m => !isFull(m)) || all[0];
+  const at = all.indexOf(month), full = isFull(month), utc = (iso, opts) => fmt(Date.parse(`${iso}T12:00:00Z`), opts, 'UTC');
+  const first = `${month}-01`, lead = (new Date(`${first}T12:00:00Z`).getUTCDay() + 6) % 7;
+  const count = new Date(Date.UTC(+month.slice(0, 4), +month.slice(5), 0)).getUTCDate();
+  const dates = Array.from({ length: count }, (_, i) => `${month}-${String(i + 1).padStart(2, '0')}`);
+  const shut = d => full || d < from || d > to || hours.every((_, i) => bigBlock(bigSlot(`${d}-${i}`)));
+  const turn = (by, name) => `<button type="button" class="ev-arrow" data-turn="${name}" data-mo="${all[at + by] || ''}" aria-label="${tx(`ev.mo.${name}`)}" ${all[at + by] ? '' : 'disabled'}>${icon(by < 0 ? 'back' : 'next')}</button>`;
+  const on = day?.startsWith(month) && !shut(day) ? day : null;
+  return `<div class="ev-big">
+    <div class="ev-month">
+      <div class="ev-month-top">${turn(-1, 'prev')}<b aria-live="polite">${esc(up(utc(first, { month: 'long', year: 'numeric' })))}</b>${turn(1, 'next')}</div>
+      <div class="ev-month-days">${[1, 2, 3, 4, 5, 6, 7].map(d => `<small aria-hidden="true">${esc(utc(`2024-01-0${d}`, { weekday: 'short' }))}</small>`).join('')}
+        ${dates.map((d, i) => `<button type="button" data-date="${d}" aria-pressed="${d === on}" aria-label="${esc(utc(d, { weekday: 'long', month: 'long', day: 'numeric' }))}" ${i ? '' : `style="grid-column-start:${lead + 1}"`} ${shut(d) ? 'disabled' : ''}>${i + 1}</button>`).join('')}</div>
+    </div>
+    <div class="ev-hours">${!on ? `<p>${tx(full ? `ev.x.full.${form.kind}` : `ev.mo.far.${form.kind}`)}</p>` : `<h4><span>${esc(up(utc(on, { weekday: 'long', month: 'long', day: 'numeric' })))}</span>${tx('ev.mo.time')}</h4>
+      ${hours.map((_, i) => { const s = bigSlot(`${on}-${i}`), no = bigBlock(s); return `<button type="button" data-hour="${s.slot}" ${no ? 'disabled' : ''} ${form.slot === s.slot ? 'aria-current="true"' : ''}><b>${esc(hm(s.startsAt))}${offDay(s)}</b>${no ? `<small>${tx('ev.mo.taken')}</small>` : inNY(s)}</button>`; }).join('')}`}</div>
+  </div>`;
+}
 function whenHtml() {
+  if (isBig(form)) return `${head('ev.q.when')}${noteHtml('host')}${kindsHtml()}<p class="ev-what-next">${tx('ev.mo.p')}</p>${monthHtml()}`;
   const w = weeks[hostWeek];
   return `${head('ev.q.when')}${noteHtml('host')}
-    <div class="ev-board-top">${weekHtml(hostWeek)}</div>
+    <div class="ev-board-top">${kindsHtml()}${weekHtml(hostWeek)}</div>
     ${secondWeek() === w ? `<div class="ev-note is-good">${tx('ev.m.second', { when: long(w.times.free) })}</div>` : phaseHtml(w)}
     ${gridHtml(w)}`;
 }
@@ -368,10 +465,11 @@ const whatHtml = () => `${head('ev.f.type')}
   <div class="ev-types">${Object.keys(TYPES).map((k, i) => `<button type="button" class="ev-type" data-type="${k}" data-pick="${k}" aria-pressed="${form.type === k}" style="--i:${i}">
     <img src="/assets/events/${k}.webp" alt="" width="640" height="400" loading="lazy"><span>${icon(k)}<b>${tx(`ev.t.${k}`)}</b><small>${tx(`ev.ty.${k}`)}</small></span></button>`).join('')}</div>`;
 function nameHtml() {
-  const asking = findSlot(form.slot)?.w.phase === 'asking';
+  const at = findSlot(form.slot), asking = at?.w.phase === 'asking', most = at?.s.hours || 2;
   return `${head('ev.q.name')}
     <form class="ev-form" data-form="name" novalidate>
       <label class="ev-field"><span>${tx('ev.f.name')}</span><input type="text" name="name" maxlength="28" autocomplete="off" enterkeyhint="next" value="${esc(form.name)}"><i class="ev-left" aria-hidden="true">${[...form.name].length}/28</i></label>
+      ${isBig(form) ? '' : `<fieldset class="ev-field ev-long"><legend>${tx('ev.f.long')}</legend><div class="ev-picks">${[1, 2, 3].filter(n => n <= most).map(n => `<label class="ev-pick"><input type="radio" name="hours" value="${n}" ${lasts(at?.s) === n ? 'checked' : ''}><span>${esc(hoursText(n))}</span></label>`).join('')}</div>${most < 3 ? `<small>${tx('ev.f.long.p', { hours: hoursText(most) })}</small>` : ''}</fieldset>`}
       <fieldset class="ev-field"><legend>${tx('ev.f.co')}</legend>
         ${form.co.length ? `<div class="ev-two">${form.co.map((v, i) => `<input type="text" name="co${i}" maxlength="33" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="${tx('ev.f.co.ph')} ${i + 1}" placeholder="${tx('ev.f.co.ph')}" value="${esc(v)}">`).join('')}</div><small>${tx(asking ? 'ev.f.co.p' : 'ev.f.co.p.book')}</small>` : ''}
         ${form.co.length < 2 ? `<button type="button" class="ev-add" data-add>${icon('plus')}${tx('ev.f.co.add')}</button>` : ''}
@@ -388,34 +486,36 @@ function detailFields(f, type) {
   return `<label class="ev-field"><span class="sr-only">${tx('ev.pl.a')}</span><textarea name="plan" rows="4" maxlength="${PLAN[1]}" placeholder="${tx(`ev.pl.${type}`)}">${esc(f.plan)}</textarea><i class="ev-left" aria-hidden="true">${[...f.plan].length}/${PLAN[1]}</i></label>
     <div class="ev-asks">
       <fieldset class="ev-field"><legend>${tx('ev.ad.q')}</legend><div class="ev-picks">${pick('adult', 'no', f.adult === false, 'ev.ad.no')}${pick('adult', 'yes', f.adult === true, 'ev.ad.yes')}</div><small>${tx('ev.ad.p')}</small></fieldset>
-      <div class="ev-none"><b>${tx('ev.np.t')}</b><p>${tx('ev.np.p')}</p></div>
+      <div class="ev-none"><b>${tx(isBig(f) ? 'ev.np.big.t' : 'ev.np.t')}</b><p>${tx(isBig(f) ? 'ev.np.big.p' : 'ev.np.p')}</p></div>
     </div>`;
 }
-const planHtml = () => `${head('ev.q.plan', `<p class="ev-what-next">${tx('ev.pl.p')}</p>`)}
+const planHtml = () => `${head('ev.q.plan', `<p class="ev-what-next">${tx(isBig(form) ? 'ev.pl.p.big' : 'ev.pl.p')}</p>`)}
   <form class="ev-form is-plan" data-form="plan" novalidate>${detailFields(form, form.type)}
     ${noteHtml('host')}
     <button type="submit" class="ev-btn is-main ev-end">${tx('ev.go')}</button>
   </form>`;
 function sendHtml() {
-  const w = findSlot(form.slot).w, asking = w.phase === 'asking';
+  const big = isBig(form), w = findSlot(form.slot)?.w, asking = w?.phase === 'asking';
+  const then = big ? tx(`ev.f.then.${form.kind}`) : `${asking ? tx('ev.f.then.ask', { draw: long(w.times.draws) }) : tx('ev.f.then.book')} ${tx('ev.f.public')}`;
   const tool = k => `<li class="${SOON.includes(k) ? 'is-soon' : 'is-on'}">${SOON.includes(k) ? '' : icon('check')}<span>${tx(`ev.tool.${k}`)}${SOON.includes(k) ? `<em>${tx('ev.soon')}</em>` : ''}</span></li>`;
   return `${head('ev.q.send')}
     <form class="ev-form" data-form="send" novalidate>
-      <p class="ev-what-next">${asking ? tx('ev.f.then.ask', { draw: long(w.times.draws) }) : tx('ev.f.then.book')} ${tx('ev.f.public')}</p>
-      <div><span class="ev-label">${tx('ev.f.tools')}</span><ul class="ev-tools">${[...TYPES[form.type], 'screen'].map(tool).join('')}<li><span>${tx('ev.tool.prizes')}<em>${tx('ev.tool.cn')}</em></span></li></ul></div>
+      <p class="ev-what-next">${then}</p>
+      <div><span class="ev-label">${tx('ev.f.tools')}</span><ul class="ev-tools">${[...TYPES[form.type], 'screen'].map(tool).join('')}<li class="${big ? 'is-on' : ''}">${big ? icon('check') : ''}<span>${tx('ev.tool.prizes')}<em>${tx(big ? 'ev.tool.big' : 'ev.tool.cn')}</em></span></li></ul></div>
       <div class="ev-agree"><label class="ev-tick"><input type="checkbox" name="rules" ${form.rules ? 'checked' : ''}><span>${tx('ev.f.rules')}</span></label>${openBtn('rules', 'ev.f.rules.a')}</div>
       ${noteHtml('host')}
-      <button type="submit" class="ev-btn is-main ev-end" ${busy ? 'disabled' : ''}>${tx(busy === 'send' ? 'ev.f.sending' : asking ? 'ev.f.send' : 'ev.f.book')}</button>
+      <button type="submit" class="ev-btn is-main ev-end" ${busy ? 'disabled' : ''}>${tx(busy === 'send' ? 'ev.f.sending' : big ? 'ev.f.propose' : asking ? 'ev.f.send' : 'ev.f.book')}</button>
     </form>`;
 }
 // The last screen: what happens from here, with the dates.
 function doneHtml() {
-  const e = sent, rows = [{ title: t('ev.dn.read.t'), key: 'ev.dn.read' }];
+  const e = sent, read = e.council ? 'ev.dn.big' : 'ev.dn.read', rows = [{ title: t(`${read}.t`), key: read }];
   const at = (ms, key) => { if (ms > now()) rows.push({ ms, key }); };
+  if (e.council) at(e.answerBy, 'ev.dn.council');
   if (e.co.some(s => s.trim())) at(e.asked ? e.times.closes : e.startsAt, 'ev.dn.co');
   if (e.asked) { at(e.times.draws, 'ev.dn.draw'); at(e.times.free, 'ev.dn.second'); } else at(e.startsAt - DAY, 'ev.dn.cancel');
   at(e.startsAt - ACCESS, 'ev.dn.access');
-  return `${head(e.asked ? 'ev.dn.ask.h' : 'ev.dn.book.h')}
+  return `${head(e.council ? 'ev.dn.big.h' : e.asked ? 'ev.dn.ask.h' : 'ev.dn.book.h')}
     <ol class="ev-line-up">${rows.map((r, i) => `<li style="--i:${i}"><b>${esc(r.title || up(long(r.ms)))}</b><p>${tx(r.key)}</p></li>`).join('')}</ol>
     ${e.adult ? `<p class="ev-small">${tx('ev.18.h')}. <a href="${VERIFY_URL}" target="_blank" rel="noopener noreferrer">${tx('ev.18.a')}</a></p>` : ''}
     <div class="ev-row-act ev-end">${goBtn('yours', 'ev.see.yours', 'is-main')}${goBtn('cal', 'ev.see.cal')}</div>`;
@@ -424,12 +524,12 @@ function gateHtml(kind, back = '/events/host') {
   const v = data.viewer, wait = kind === 'holder' && !v.holdersAvailable;
   return `<div class="ev-gate">${head(`ev.g.${kind}.h`)}<p>${tx(wait ? 'ev.g.wait.p' : `ev.g.${kind}.p`)}</p>
     ${!v.authenticated ? `<a class="apply-discord-btn is-sm" href="/api/auth/discord/login?return=${encodeURIComponent(back)}"><span class="apply-discord-logo">${DISCORD_SVG}</span><span class="apply-discord-label">${tx('apply.signin.btn')}</span><span class="apply-discord-shine" aria-hidden="true"></span></a>` : ''}
-    <div class="ev-links">${openBtn('how', 'ev.hw.h')}</div></div>`;
+    <div class="ev-links">${guideLink()}</div></div>`;
 }
 function stageHtml() {
   const stop = step === 'done' ? null : hostStop();
   if (stop?.gate) return gateHtml(stop.gate);
-  if (stop) return `<div class="ev-gate">${head('ev.v.host')}<p>${esc(stop.text)}</p><div class="ev-row-act">${stop.yours ? goBtn('yours', 'ev.see.yours', 'is-main') : ''}${openBtn('how', 'ev.hw.h', 'ev-btn')}</div></div>`;
+  if (stop) return `${stop.kinds ? head('ev.q.when') + kindsHtml() : ''}<div class="ev-gate">${stop.kinds ? '' : head('ev.v.host')}<p>${esc(stop.text)}</p><div class="ev-row-act">${stop.yours ? goBtn('yours', 'ev.see.yours', 'is-main') : ''}${goBtn('guide', 'ev.hw.h')}</div></div>`;
   const i = STEPS.indexOf(step);
   const top = step === 'done' ? '' : `<div class="ev-stage-top">
       ${i ? `<button type="button" class="ev-back" data-back>${icon('back')}${tx('ev.back')}</button>` : ''}
@@ -439,12 +539,12 @@ function stageHtml() {
 
 /* ---------------------------------------------------------------- yours */
 
-const STATUS = { asked: 'ev.m.asked', booked: 'ev.m.booked', lost: 'ev.m.lost', refused: 'ev.m.refused', cancelled: 'ev.m.cancelled', missed: 'ev.m.cancelled', stopped: 'ev.m.cancelled' };
+const STATUS = { proposed: 'ev.m.council', asked: 'ev.m.asked', booked: 'ev.m.booked', lost: 'ev.m.lost', refused: 'ev.m.refused', cancelled: 'ev.m.cancelled', missed: 'ev.m.cancelled', stopped: 'ev.m.cancelled' };
 function why(e) {
   if (e.status === 'missed' || e.status === 'stopped') return t(`ev.st.${e.status}`);
   if (e.status !== 'refused') return '';
   if (e.rule) return say('ev.m.re.rule', { n: e.rule, rule: t(`ev.rule.${e.rule}.t`) });
-  if (e.reason === 'holder' || e.reason === 'rest') return t(`ev.m.re.${e.reason}`);
+  if (['holder', 'rest', 'council', 'time', 'taken'].includes(e.reason)) return t(`ev.m.re.${e.reason}`);
   return e.reason === 'points' ? t('ev.b.points.open') : e.reason ? t(`ev.b.${e.reason}`) : '';
 }
 function actionBtn(what, e, label, cls = '') {
@@ -452,27 +552,28 @@ function actionBtn(what, e, label, cls = '') {
   return `<button type="button" class="ev-btn ${cls} ${armed === id ? 'is-armed' : ''}" data-do="${esc(what)}" data-id="${esc(e.id)}" ${busy ? 'disabled' : ''}>${armed === id ? tx('ev.m.sure') : tx(label)}</button>`;
 }
 function myCard(e, i) {
-  const alive = e.status === 'asked' || e.status === 'booked';
+  const alive = isOpen(e);
   const invite = e.invited && alive;
   const late = e.status === 'booked' && e.role === 'host' && e.startsAt - now() < DAY;
   const lines = [];
   const ahead = alive && e.role === 'host' && e.startsAt > now(), more = ahead && e.review === 'more';
   if (invite) lines.push(t('ev.m.invite.p'));
-  else if (ahead && !more) lines.push([t(`ev.m.rv.${e.ok ? 'ok' : 'waiting'}`), e.ok && e.status === 'booked' ? t('ev.m.pass') : ''].join(' ').trim());
-  if (why(e)) lines.push(why(e));
+  else if (ahead && !more) lines.push(e.status === 'proposed' ? (e.answerBy > now() ? say('ev.m.rv.big', { when: long(e.answerBy) }) : t('ev.m.rv.late')) : [t(`ev.m.rv.${!e.ok ? 'waiting' : isBig(e) ? 'council' : 'ok'}`), e.ok && e.status === 'booked' ? t('ev.m.pass') : ''].join(' ').trim());
+  if (why(e) && !e.answer) lines.push(why(e));
   if (armed === `withdraw:${e.id}` && late) lines.push(t('ev.m.late'));
   const buttons = invite ? actionBtn('yes', e, 'ev.m.yes', 'is-main') + actionBtn('no', e, 'ev.m.no')
     : !alive || e.startsAt <= now() ? ''
       : e.role === 'cohost' ? actionBtn('no', e, 'ev.m.leave')
-        : (more ? `<button type="button" class="ev-btn is-main" data-open="detail" data-id="${esc(e.id)}">${tx('ev.m.more.a')}</button>` : '') + actionBtn('withdraw', e, e.status === 'asked' ? 'ev.m.withdraw' : 'ev.m.cancel');
+        : (more ? `<button type="button" class="ev-btn is-main" data-open="detail" data-id="${esc(e.id)}">${tx('ev.m.more.a')}</button>` : '') + actionBtn('withdraw', e, { asked: 'ev.m.withdraw', proposed: 'ev.m.unpropose' }[e.status] || 'ev.m.cancel');
   return `
-    <article class="ev-mine is-${esc(invite ? 'invite' : e.status)}${alive && !e.ok ? ' is-unread' : ''}" data-type="${esc(e.type)}" style="--i:${i}">
-      <span class="ev-mine-ico">${icon(e.type)}</span>
+    <article class="ev-mine is-${esc(invite ? 'invite' : e.status)}${alive && !e.ok ? ' is-unread' : ''}" data-type="${esc(look(e))}" style="--i:${i}">
+      <span class="ev-mine-ico">${icon(look(e))}</span>
       <div class="ev-mine-body">
         <div class="ev-mine-top"><strong>${invite ? tx('ev.m.invite', { host: e.host.name }) : esc(e.name) + tag18(e)}</strong>${invite ? '' : `<span class="ev-state">${tx(e.status === 'booked' && !e.ok ? 'ev.m.waits' : STATUS[e.status])}</span>`}</div>
-        <p>${invite ? `${esc(e.name)}, ${esc(span(e))}` : esc(up(span(e)))}${e.role === 'cohost' && !invite ? ` · ${tx('ev.m.role', { host: e.host.name })}` : ''}</p>
+        <p>${isBig(e) ? `${esc(typeName(e))} · ` : ''}${invite ? `${esc(e.name)}, ${esc(span(e))}` : esc(up(span(e)))}${e.role === 'cohost' && !invite ? ` · ${tx('ev.m.role', { host: e.host.name })}` : ''}</p>
         ${e.invites.length && alive ? `<p class="ev-co">${e.invites.map(c => `<span class="is-${esc(c.state)}">${tx(`ev.m.co.${c.state}`, { name: c.name })}</span>`).join('')}</p>` : ''}
         ${more ? `<div class="ev-note is-ask">${tx('ev.m.rv.more')}${e.note ? `<q>${esc(e.note)}</q>` : ''}</div>` : ''}
+        ${e.answer ? `<div class="ev-note is-ask">${esc(why(e))}<q>${esc(e.answer)}</q></div>` : ''}
         ${lines.map(l => `<p class="ev-small">${esc(l)}</p>`).join('')}
       </div>
       ${buttons ? `<div class="ev-mine-act">${buttons}</div>` : ''}
@@ -496,6 +597,31 @@ function yoursHtml() {
     : m?.block ? '' : `<div class="ev-empty">${art('hangout')}<p>${tx('ev.m.none')}</p>${goBtn('host', 'ev.see.slot', 'is-main')}</div>`}`;
 }
 
+/* ---------------------------------------------------------------- the guide */
+
+// Each kind of event side by side, with the same five lines so they can be compared, and what
+// goes for all of them underneath. On a phone one shows at a time.
+const LIMITS = ['many', 'when', 'long', 'who', 'prize'];
+function guideHtml() {
+  const kinds = ['community', ...BIG], name = k => t(k === 'community' ? 'ev.kd.own' : `ev.t.${k}`);
+  const limit = (k, x) => tx(k === 'community' ? `ev.gd.own.${x}` : x === 'many' ? `ev.kd.${k}.p` : `ev.gd.${x === 'when' ? k : 'big'}.${x}`);
+  const tab = (k, label) => `<button type="button" data-card="${k}" aria-pressed="${card === k}">${esc(label)}</button>`;
+  return `
+    <div class="ev-guide-top"><h2 tabindex="-1">${tx('ev.hw.h')}</h2><p>${tx('ev.gd.p')}</p></div>
+    <div class="ev-half" role="group" aria-label="${tx('ev.kd.a')}">${kinds.map(k => tab(k, k === 'community' ? t('ev.k.h') : name(k))).join('')}${tab('all', t('ev.gd.all'))}</div>
+    <div class="ev-guide-in">${kinds.map((k, i) => `
+      <article class="ev-glass ev-gcard ${card === k ? 'is-on' : ''}" data-type="${k === 'community' ? 'hangout' : k}" style="--i:${i}">
+        <div class="ev-gcard-top"><img src="/assets/events/${['hangout', 'dj', 'club'][i]}.webp" alt="" width="640" height="400"><h3>${icon(k === 'community' ? 'other' : k)}${esc(name(k))}</h3></div>
+        <p>${tx(`ev.gd.${k}.p`)}</p>
+        <ol>${[1, 2, 3].map(n => `<li>${tx(`ev.gd.${k === 'community' ? 'own' : n === 3 ? k : 'big'}.${n}`)}</li>`).join('')}</ol>
+        <dl>${LIMITS.map(x => `<div><dt>${tx(`ev.gd.k.${x}`)}</dt><dd>${limit(k, x)}</dd></div>`).join('')}</dl>
+        <div class="ev-row-act">${goBtn('host', k === 'community' ? 'ev.see.slot' : `ev.gd.${k}.go`, 'is-main', k)}${k === 'community' ? openBtn('how', 'ev.hw.w', 'ev-btn') : ''}</div>
+      </article>`).join('')}
+      <section class="ev-glass ev-gall ${card === 'all' ? 'is-on' : ''}" style="--i:3"><h3 class="ev-cap">${tx('ev.gd.all')}</h3>
+        <ul>${['hold', 'rest', 'co', 'early', 'adult'].map(x => `<li>${x === 'adult' ? '<i class="ev-18">18+</i>' : icon(x)}<span><b>${tx(`ev.gd.${x}.t`)}</b>${tx(`ev.gd.${x}.p`)}</span></li>`).join('')}</ul></section>
+    </div>`;
+}
+
 /* ---------------------------------------------------------------- the rules */
 
 function rulesHtml(at = 'page') {
@@ -511,14 +637,14 @@ function rulesHtml(at = 'page') {
 /* ---------------------------------------------------------------- the sheets */
 
 const sheetHead = (title, more = '', type = '') => `<div class="ev-sheet-head" ${type ? `data-type="${esc(type)}"` : ''}>${more}<h3 id="ev-sheet-h" tabindex="-1" autofocus>${title}</h3></div>`;
-function eventSheet({ id, slot }) {
+function eventSheet({ id }) {
   const all = Object.values(weeks);
-  const e = all.flatMap(w => w.slots.map(s => s.event).filter(Boolean)).find(x => x.id === id || (slot && x.slot === slot)) || coming().find(x => x.id === id);
+  const e = all.flatMap(w => w.slots.map(s => s.event).filter(Boolean)).find(x => x.id === id) || coming().find(x => x.id === id);
   if (!e) return '';
-  const how = e.how && e.kind === 'community' ? say(`ev.how.${e.how}`, { n: e.of }) : t('ev.how.staff');
+  const how = say(`ev.how.${e.how || 'staff'}`, { n: e.of });
   const live = e.startsAt <= now() && e.endsAt > now(), own = mine().find(x => x.id === e.id);
   return `${art(look(e))}
-    ${sheetHead(esc(shown(e)) + tag18(e), e.name ? `<span class="ev-cap">${icon(look(e))}${esc(typeName(e))}</span>` : '', look(e))}
+    ${sheetHead(esc(shown(e)) + tag18(e), e.name ? `<span class="ev-cap">${icon(look(e))}${esc(typeName(e))}${isBig(e) && e.type ? `, ${tx(`ev.t.${e.type}`)}` : ''}</span>` : '', look(e))}
     <p class="ev-sheet-when">${esc(up(span(e)))}${inNY(e, 'small', e.endsAt)}</p>
     ${e.status === 'missed' || e.status === 'stopped' ? `<div class="ev-note is-bad">${tx(`ev.st.${e.status}`)}</div>` : ''}
     ${e.ok === false ? `<p>${tx('ev.d.waits')}</p>` : ''}${e.plan ? `<p class="ev-plan">${esc(e.plan)}</p>` : ''}
@@ -534,30 +660,31 @@ function eventSheet({ id, slot }) {
 // A slot that isn't an event: yours waiting for the draw, or why it can't be taken.
 function slotSheet({ slot, week: at }) {
   const w = weeks[at], s = w.slots.find(x => x.slot === slot), my = mineOn(slot);
-  const text = my ? t(my.status === 'asked' ? 'ev.ok.asked' : 'ev.ok.booked') : slotBlock(w, s) || t('ev.x.over');
+  const text = my ? (my.status === 'asked' ? say('ev.ok.asked', { when: long(w.times.draws) }) : t('ev.ok.booked')) : slotBlock(w, s) || t('ev.x.over');
   return `${art(my ? my.type : 'hangout')}
-    ${sheetHead(my ? esc(my.name) + tag18(my) : esc(t(s.asked ? 'ev.s.asked' : s.startsAt < now() ? 'ev.s.over' : ['soon', 'list', 'second'].includes(w.phase) ? 'ev.s.later' : 'ev.s.closed').replace('{n}', s.asked)), my ? `<span class="ev-cap">${icon(my.type)}${tx('ev.s.mine')}</span>` : '', my?.type)}
+    ${sheetHead(my ? esc(my.name) + tag18(my) : esc(t(s.asked ? 'ev.s.asked' : shutKey(w, s)).replace('{n}', s.asked)), my ? `<span class="ev-cap">${icon(my.type)}${tx('ev.s.mine')}</span>` : '', my?.type)}
     <p class="ev-sheet-when">${esc(up(span(s)))}${inNY(s, 'small', s.endsAt)}</p>
     <p>${esc(text)}</p>
-    <div class="ev-row-act">${my || waiting(s) || restUntil(s) ? goBtn('yours', 'ev.see.yours', 'is-main') : openBtn('how', 'ev.hw.h', 'ev-btn')}${w.draw && !my ? openBtn('draw', w.draw.drawnAt ? 'ev.dr.a' : 'ev.dr.a.list', 'ev-btn', at) : ''}</div>`;
+    <div class="ev-row-act">${my || waiting(s) || restUntil(s) ? goBtn('yours', 'ev.see.yours', 'is-main') : openBtn('how', 'ev.hw.w', 'ev-btn')}${w.draw && !my ? openBtn('draw', w.draw.drawnAt ? 'ev.dr.a' : 'ev.dr.a.list', 'ev-btn', at) : ''}</div>`;
 }
-function howSheet() {
-  // Told with real dates: the week people can still ask for, when there is one.
-  const w = liveWeeks().find(x => ['soon', 'asking', 'list', 'second'].includes(x.phase)) || weeks[data.here];
+function howSheet({ week: at }) {
+  // Told with real dates: the week on show, or the next one with a draw ahead.
+  const ahead = x => ['soon', 'asking', 'list', 'second'].includes(x?.phase);
+  const w = ahead(weeks[at]) ? weeks[at] : liveWeeks().find(ahead) || weeks[data.here];
   const here = { soon: -1, asking: 0, list: 1, second: 2, free: 3 }[w.phase], times = w.times;
   const when = { ask: times.closes, draw: times.draws, second: times.free };
-  return `${sheetHead(tx('ev.hw.h'))}<p>${tx('ev.lead')}</p>
+  return `${sheetHead(tx('ev.hw.w'))}<p>${tx('ev.lead')}</p>
     <p class="ev-cap ev-hw-week">${data.last !== data.here ? `${esc(weekName(w))}, ` : ''}${esc(dates(w))}</p>
     <ol class="ev-line-up">${['ask', 'draw', 'second', 'free'].map((k, i) => `<li class="${i < here ? 'is-done' : i === here ? 'is-here' : ''}" ${i === here ? 'aria-current="step"' : ''} style="--i:${i}"><b>${tx(`ev.hw.${k}.t`)}</b><p>${esc(up(say(`ev.hw.${k}.p`, { when: when[k] ? long(when[k]) : '' })))}</p></li>`).join('')}</ol>
-    <p class="ev-small">${tx('ev.hw.who')} ${tx('ev.hw.council')}</p>
-    <div class="ev-row-act">${w.draw ? openBtn('draw', w.draw.drawnAt ? 'ev.dr.a' : 'ev.dr.a.list', 'ev-btn', w.week) : ''}${openBtn('rules', 'ev.f.rules.a', 'ev-btn')}</div>`;
+    <p class="ev-small">${tx('ev.hw.who')}</p>
+    <div class="ev-row-act">${screen === 'guide' ? '' : goBtn('guide', 'ev.hw.kinds')}${w.draw ? openBtn('draw', w.draw.drawnAt ? 'ev.dr.a' : 'ev.dr.a.list', 'ev-btn', w.week) : ''}${openBtn('rules', 'ev.f.rules.a', 'ev-btn')}</div>`;
 }
 // The team asked for more: the same three answers, with what was sent before.
 function detailSheet({ id }) {
   const e = mine().find(x => x.id === id);
   if (!e) return '';
-  if (edit?.id !== id) edit = { id, plan: e.plan || '', adult: e.plan ? e.explicit : null };
-  return `${sheetHead(tx('ev.q.plan'), `<span class="ev-cap">${icon(e.type)}${esc(e.name)}</span>`, e.type)}
+  if (edit?.id !== id) edit = { id, kind: e.kind, plan: e.plan || '', adult: e.plan ? e.explicit : null };
+  return `${sheetHead(tx('ev.q.plan'), `<span class="ev-cap">${icon(look(e))}${esc(e.name)}</span>`, look(e))}
     ${e.note ? `<div class="ev-note is-ask">${tx('ev.m.rv.more')}<q>${esc(e.note)}</q></div>` : `<p>${tx('ev.m.rv.more')}</p>`}
     <form class="ev-form is-plan" data-form="detail" novalidate>${detailFields(edit, e.type)}${noteHtml('detail')}
       <button type="submit" class="ev-btn is-main ev-end" ${busy ? 'disabled' : ''}>${tx(busy ? 'ev.f.sending' : 'ev.dt.send')}</button></form>`;
@@ -610,8 +737,8 @@ function showSheet(next) {
 
 /* ---------------------------------------------------------------- putting it on the page */
 
-const SCREENS = { cal: ['poster', 'board'], host: ['ticket', 'stage'], yours: ['yours'], rules: ['rules'] };
-const REGIONS = { tabs: tabsHtml, alert: alertHtml, poster: posterHtml, board: boardHtml, ticket: ticketHtml, stage: stageHtml, yours: yoursHtml, rules: () => rulesHtml() };
+const SCREENS = { cal: ['poster', 'board'], host: ['ticket', 'stage'], yours: ['yours'], guide: ['guide'], rules: ['rules'] };
+const REGIONS = { tabs: tabsHtml, alert: alertHtml, poster: posterHtml, board: boardHtml, ticket: ticketHtml, stage: stageHtml, yours: yoursHtml, guide: guideHtml, rules: () => rulesHtml() };
 const painted = {};
 // A picture that won't load leaves the letter behind it.
 const hush = box => box.querySelectorAll('.ev-face img').forEach(img => img.addEventListener('error', () => img.remove(), { once: true }));
@@ -626,7 +753,7 @@ function paint(names = ['tabs', 'alert', ...SCREENS[screen]], fresh = '') {
     const html = REGIONS[name]();
     if (painted[name] === html && !fresh) continue;
     const on = box.contains(document.activeElement) ? document.activeElement : null;
-    const key = on && ['data-slot', 'name', 'data-do', 'data-week', 'data-day', 'data-step', 'data-half', 'data-view'].map(a => (on.hasAttribute(a) ? `[${a}="${CSS.escape(on.getAttribute(a))}"]` : '')).find(Boolean);
+    const key = on && ['data-slot', 'name', 'data-do', 'data-kind', 'data-date', 'data-turn', 'data-day', 'data-step', 'data-half', 'data-card', 'data-view'].map(a => (on.hasAttribute(a) ? `[${a}="${CSS.escape(on.getAttribute(a))}"]` : '')).find(Boolean);
     const caret = on?.selectionStart;
     painted[name] = html;
     box.className = box.className.replace(/ ?is-(fresh|back)\b/g, '') + (fresh ? ` is-fresh${fresh === 'back' ? ' is-back' : ''}` : '');
@@ -658,7 +785,7 @@ function build(fresh = 'in') {
   dialog().addEventListener('close', () => { open = null; dialog().style.translate = ''; });
   if (data) paint(undefined, fresh);
 }
-const screenHtml = () => `<div class="ev-screen is-${screen}">${SCREENS[screen].map(r => `<div class="${{ yours: 'ev-yours', rules: 'ev-glass ev-book' }[r] || `ev-glass ev-${r}`}" data-region="${r}"></div>`).join('')}</div>`;
+const screenHtml = () => `<div class="ev-screen is-${screen}">${SCREENS[screen].map(r => `<div class="${{ yours: 'ev-yours', guide: 'ev-guide', rules: 'ev-glass ev-book' }[r] || `ev-glass ev-${r}`}" data-region="${r}"></div>`).join('')}</div>`;
 
 // Put a screen up. `back` plays it the other way round.
 function place(next, wanted, { back = false, focus = true, keep = false } = {}) {
@@ -670,7 +797,7 @@ function place(next, wanted, { back = false, focus = true, keep = false } = {}) 
     if (!hostWeek || (next !== was && !form.slot)) hostWeek = askWeek();
     step = hostStop() ? 'when' : fits(wanted);
     if (wanted === 'done' && sent) step = 'done';
-    if (step === 'when') { const at = findSlot(form.slot); if (at) hostWeek = at.w.week; }
+    if (step === 'when') { const at = findSlot(form.slot); if (at) hostWeek = at.w.week; if (isBig(form) && form.slot) { day = form.slot.slice(0, 10); month = day.slice(0, 7); } }
     if (step !== 'done') sent = null;
     save();
   }
@@ -705,7 +832,7 @@ function restore() {
   try {
     const d = JSON.parse(sessionStorage.getItem(DRAFT));
     if (!d) return '';
-    form = { ...blank(), slot: String(d.slot || '') || null, type: Object.hasOwn(TYPES, d.type) ? d.type : null, name: String(d.name || '').slice(0, 28), co: (Array.isArray(d.co) ? d.co : []).slice(0, 2).map(String),
+    form = { ...blank(), kind: isBig(d) ? d.kind : 'community', slot: String(d.slot || '') || null, type: Object.hasOwn(TYPES, d.type) ? d.type : null, name: String(d.name || '').slice(0, 28), hours: [1, 2, 3].includes(d.hours) ? d.hours : 2, co: (Array.isArray(d.co) ? d.co : []).slice(0, 2).map(String),
       plan: String(d.plan || '').slice(0, PLAN[1]), adult: typeof d.adult === 'boolean' ? d.adult : null };
     return d.step;
   } catch { return ''; }
@@ -717,27 +844,19 @@ const styles = () => new Promise(done => {
   l.rel = 'stylesheet'; l.href = '/css/events.css'; l.onload = l.onerror = done;
   document.head.append(l);
 });
+// One answer: the week asked for, and every week anyone can act on. `data` is the newest one.
 async function fetchWeek(at) {
   try {
     const res = await fetch(`/api/events${at ? `?week=${encodeURIComponent(at)}` : ''}`, { headers: { Accept: 'application/json' } });
     if (!res.ok) return null;
     const out = await res.json();
     drift = out.now - Date.now();
-    weeks[out.week] = out;
+    for (const w of [out, ...out.more]) weeks[w.week] = { ...w, opensAt: out.opensAt };
     return out;
   } catch { return null; }
 }
-// The weeks anyone can act on, and the one on show if it's older. `data` is the newest answer.
-async function fetchAll(asked) {
-  const one = await fetchWeek(asked);
-  if (!one) return null;
-  const more = one.live.filter(w => w !== one.week);
-  const got = await Promise.all(more.map(fetchWeek));
-  if (got.some(w => !w)) return null;
-  return got.pop() || one;
-}
 async function refresh() {
-  const next = await fetchAll(week);
+  const next = await fetchWeek(week);
   if (!next) return false;
   data = next;
   if (!weeks[week]) week = data.here;
@@ -765,13 +884,15 @@ function complain(text, at = step) {
 async function send() {
   if (busy) return;
   if (!form.rules) { complain(t('ev.err.rules')); app().querySelector('[name="rules"]')?.focus({ preventScroll: true }); return; }
-  const { w, s } = findSlot(form.slot), asked = w.phase === 'asking';
+  const s = picked(), w = findSlot(form.slot)?.w, asked = w?.phase === 'asking';
+  if (!s) { form.slot = null; complain(t('ev.err.taken'), 'when'); return; }
   busy = 'send'; note = null; paint(['stage']);
-  const out = await post('request', { slot: form.slot, type: form.type, name: form.name, cohosts: form.co.map(x => x.trim()).filter(Boolean), ...details(form), rules: form.rules });
+  const out = await post('request', { kind: form.kind, slot: form.slot, type: form.type, name: form.name, ...(isBig(form) ? {} : { hours: lasts(s) }), cohosts: form.co.map(x => x.trim()).filter(Boolean), ...details(form), rules: form.rules });
   busy = null;
   if (out.ok) {
-    sent = { ...form, stub: true, asked, startsAt: s.startsAt, endsAt: s.endsAt, times: w.times };
+    sent = { ...form, stub: true, asked, council: isBig(form), answerBy: out.result?.answerBy, startsAt: s.startsAt, endsAt: s.startsAt + lasts(s) * HOUR, times: w?.times };
     form = blank();
+    hostWeek = null;          // the next one starts on a week with room, not on this one
     await refresh();
     if (screen !== 'host') { save(); paint(); return; }
     go('host', 'done', { replace: true });
@@ -779,7 +900,8 @@ async function send() {
     return;
   }
   const to = STEP_FOR[out.code];
-  if (to === 'when') { await refresh(); form.slot = null; }
+  if (to === 'when' || out.code === 'hours') await refresh();
+  if (to === 'when') form.slot = null;
   if (screen === 'host') complain(errorText(out, w), to);
 }
 // The answer to a moderator who asked for more.
@@ -819,7 +941,7 @@ async function act(what, id) {
   const out = what === 'withdraw' ? await post('withdraw', { id }) : await post('cohost', { id, yes: what === 'yes' });
   busy = null;
   note = { kind: out.ok ? 'good' : 'bad', at: 'mine',
-    text: !out.ok ? errorText(out) : t(what === 'withdraw' ? (e.status === 'asked' ? 'ev.ok.withdrawn' : 'ev.ok.cancelled') : `ev.ok.${what}`) };
+    text: !out.ok ? errorText(out) : t(what === 'withdraw' ? { asked: 'ev.ok.withdrawn', proposed: 'ev.ok.unproposed' }[e.status] || 'ev.ok.cancelled' : `ev.ok.${what}`) };
   await refresh();
   paint();
 }
@@ -827,8 +949,8 @@ async function act(what, id) {
 function tapSlot(id, at) {
   const w = weeks[at], s = w.slots.find(x => x.slot === id);
   if (!s) return;
-  if (s.event) showSheet({ kind: 'event', slot: id });
-  else if (can(w, s)) { form.slot = id; hostWeek = at; go('host', hostStop() ? 'when' : nextStep()); }
+  if (s.event) showSheet({ kind: 'event', id: s.event.id });
+  else if (can(w, s)) { setKind('community'); form.slot = id; hostWeek = at; go('host', hostStop() ? 'when' : nextStep()); }
   else showSheet({ kind: 'slot', slot: id, week: at });
 }
 function setWeek(at) {
@@ -861,11 +983,18 @@ function bind() {
       e.preventDefault();
       const to = view.dataset.view;
       if (!data || data.error) return;
+      if (view.dataset.kind) setKind(view.dataset.kind);
       if (to === 'host') go('host', screen === 'host' ? 'when' : nextStep());
       else go(to, '', { back: Object.keys(PATHS).indexOf(to) < Object.keys(PATHS).indexOf(screen) });
     } else if (e.target === dialog() || hit('close')) dialog().close();
     else if (hit('open')) showSheet({ kind: d('open'), id: hit('open').dataset.id, week: hit('open').dataset.at || (screen === 'host' ? hostWeek : week) });
     else if (hit('draw')) turnDraw(Number(d('draw')));
+    else if (hit('kind')) { setKind(d('kind')); save(); paint(['ticket', 'stage']); }
+    else if (hit('mo')) { month = d('mo'); day = null; paint(['stage']); }
+    else if (hit('date')) {
+      day = d('date'); form.slot = null; note = null; save(); paint(['ticket', 'stage']);
+      if (phone()) el.querySelector('.ev-hours')?.scrollIntoView({ block: 'nearest', behavior: calm() ? 'instant' : 'smooth' });
+    } else if (hit('hour')) { form.slot = d('hour'); go('host', nextStep()); }
     else if (hit('slot')) tapSlot(d('slot'), hit('slot').dataset.in);
     else if (hit('week')) setWeek(d('week'));
     else if (hit('day')) { days[`${screen}:${screen === 'host' ? hostWeek : week}`] = Number(d('day')); paint([screen === 'host' ? 'stage' : 'board']); }
@@ -876,6 +1005,7 @@ function bind() {
     else if (hit('back')) back();
     else if (hit('add')) { form.co.push(''); painted.stage = null; paint(['stage']); el.querySelector(`[name="co${form.co.length - 1}"]`)?.focus(); }
     else if (hit('half')) { half = d('half'); paint(['rules']); }
+    else if (hit('card')) { card = d('card'); paint(['guide']); }
     else if (d('do') === 'reload') loadEvents();
     else if (hit('do')) act(d('do'), hit('do').dataset.id);
   });
@@ -896,6 +1026,7 @@ function bind() {
     const left = e.target.closest('.ev-field')?.querySelector('.ev-left');
     if (left) left.textContent = `${[...value].length}/${e.target.maxLength}`;
     if (name === 'name') form.name = value;
+    else if (name === 'hours') form.hours = Number(value);
     else if (name === 'plan') f.plan = value;
     else if (name === 'adult') f.adult = value === 'yes';
     else if (/^co[01]$/.test(name)) form.co[Number(name[2])] = value;
@@ -928,7 +1059,7 @@ const screenOf = () => Object.keys(PATHS).find(v => PATHS[v] === appPath().repla
 export async function loadEvents() {
   if (!app()) return;
   const asked = new URLSearchParams(location.search).get('week');
-  const answer = fetchAll(asked);      // on its way while the styles load
+  const answer = fetchWeek(asked);     // on its way while the styles load
   await styles();
   data = null;
   screen = screenOf();

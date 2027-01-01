@@ -10709,10 +10709,13 @@ async function handleFeedbackApi(request, response) {
 }
 
 // /api/events: the club's calendar (rules in lib/events.js, flow in lib/events-service.js).
-//   GET  ?week=2026-01-19        the week's slots and, once it's closed, its draw in the open.
+//   GET  ?week=2026-01-19        the week's slots and, once it's closed, its draw in the open. The
+//                                other weeks people can act on come with it, in `more`.
 //                                Signed in: your own requests, invitations and standing too.
 //   POST /details { id, plan, explicit }   the host answers a moderator who asked for more.
-//   POST /request { slot, type, name, cohosts, plan, explicit, rules }
+//   POST /request { kind, slot, type, name, cohosts, plan, explicit, rules }
+//                                kind: 'community' (left out means that), or 'club' or 'major' to
+//                                propose one to the Council.
 //   POST /withdraw { id }        takes a request out of the draw, or cancels a booking.
 //   POST /cohost { id, yes }     a co-host's answer.
 //   POST /bot { action, … }      the Discord bot only, signed (see eventsBotCall).
@@ -11487,6 +11490,7 @@ const SECTION_CARDS = {
   },
   "/polls": { tk: "polls.h2", dk: "polls.lead" },
   "/events": { tk: "ev.h2", dk: "ev.lead", img: "/assets/events/card.jpg", wide: true },
+  "/events/guide": { tk: "ev.gd.card", dk: "ev.gd.p", img: "/assets/events/card.jpg", wide: true },
   // Reached by the link its guests get, so it has a card of its own but stays out of the
   // site search and the sitemap.
   "/feedback": { tk: "fb.card.t", dk: "fb.card.d", img: "/assets/feedback/card.jpg", wide: true, unlisted: true },
