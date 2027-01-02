@@ -421,10 +421,14 @@ test('points: 1 is a note, 2 is 30 days, 3 is 90, 4 is until a review', () => {
   assert.deepEqual(on([p(1, 0)], 2), [false, null]);
   assert.deepEqual(on([p(2, 0)], 2), [true, 31]);
   assert.deepEqual(on([p(2, 0)], 31), [false, null]);
-  assert.deepEqual(on([p(1, 0), p(2, 80)], 100), [true, 171]); // the first running out on day 90 doesn't shorten it
+  assert.deepEqual(on([p(1, 0), p(2, 50)], 100), [true, 141]); // the first running out on day 60 doesn't shorten it
+  assert.deepEqual(on([p(1, 0), p(1, 65)], 67), [false, null]); // the first is gone by then
+  assert.deepEqual([59, 60].map(d => R.standing([p(1, 0)], d * DAY).points), [1, 0]);
+  // Four don't run out, whichever points they came from. One that was gone before doesn't come back.
   assert.deepEqual(on([p(4, 0)], 300), [true, null]);
   assert.deepEqual(on([p(4, 0, 'removed')], 300), [false, null]);
-  assert.deepEqual(on([p(1, 0), p(1, 95)], 97), [false, null]); // the first is gone by then
+  assert.deepEqual([on([p(2, 0), p(2, 50)], 300), R.standing([p(2, 0), p(2, 50), p(1, 100)], 300 * DAY).points], [[true, null], 4]);
+  assert.equal(R.standing([p(1, 0), p(4, 70)], 300 * DAY).points, 4);
   assert.equal(R.standing([p(2, 0)], HOUR).why, 'pending');     // still open to appeal
   assert.equal(R.standing([p(2, 0, 'appealed')], 5 * DAY).why, 'pending');
 });
@@ -648,7 +652,214 @@ test('closed until it opens', async () => {
   await c.go(T.draws);
 });
 
-/* ---------- a Club Night or a major, proposed by a member ---------- */
+test('from four points on, only the manager decides', async () => {
+  const c = club();
+  const e = await c.ask('Luna', `${WEEK}-0`);
+  await c.go(T.closes); await c.go(T.draws + 10 * MIN);
+  c.time = e.endsAt + HOUR;
+  const give = reason => c.ev.bot({ action: 'point', id: e.id, reason, note: 'n', by: '1' });
+  const light = (await give('callout')).point, appeal = id => c.ev.bot({ action: 'appeal', id, discord: 'd-luna', text: 'No' });
+  assert.equal((await appeal(light.id)).point.heavy, false);
+  const scam = (await give('scam')).point;
+  assert.equal((await appeal(scam.id)).point.heavy, true);
+  const decide = (id, by, boss) => c.ev.bot({ action: 'decide', id, keep: false, by, boss });
+  await fails(decide(scam.id, '2', false), 'boss');
+  await fails(decide(light.id, '2', false), 'boss');       // with the other one it makes five
+  await decide(scam.id, '1', true);                        // even the one who gave it: nobody else could
+  await decide(light.id, '2', false);
+  assert.deepEqual((await c.see('Luna', null)).mine.points, []);
+});
+
+/* ---------- DJs, apart from the co-hosts ---------- */
+
+test('up to two DJs for each hour, who say yes for themselves and aren\'t hosts', async () => {
+  const c = club(), slot = `${R.addDays(WEEK, 2)}-3`, five = ['Dex', 'Ivy', 'Kit', 'Sol', 'Uma'];
+  await fails(c.ask('Luna', slot, { djs: five }), 'djs');                                  // two hours: four at most
+  await fails(c.ask('Luna', slot, { hours: 1, djs: five.slice(0, 3) }), 'djs');
+  await fails(c.ask('Luna', slot, { cohosts: ['Dex'], djs: ['Dex'] }), 'self');            // one part each
+  const e = await c.ask('Luna', slot, { hours: 3, cohosts: ['Moss'], djs: five });
+  assert.deepEqual(e.invites.map(x => x.as), ['cohost', 'dj', 'dj', 'dj', 'dj', 'dj']);
+  assert.deepEqual((await c.out('cohost')).map(o => [o.to, o.payload.role]).filter(x => /dex|moss/.test(x[0])).sort(), [['dm:d-dex', 'dj'], ['dm:d-moss', 'cohost']]);
+  // A DJ can be on two requests for one time, and have an event of their own that week.
+  const two = await c.ask('Tiny', slot, { djs: ['Dex'] });
+  await c.ask('Ivy', `${WEEK}-0`);
+  for (const x of [e, two]) assert.equal((await c.ev.answer(who('Dex'), x.id, true)).role, 'dj');
+  await c.ev.answer(who('Ivy'), e.id, true);
+  await c.ev.answer(who('Kit'), e.id, false);
+  await fails(c.ev.answer({ ...who('Sol'), holder: false }, e.id, true), 'holder');
+  await c.go(T.closes);
+  assert.equal((await c.ev.answer(who('Sol'), e.id, true)).role, 'dj');                    // the draw doesn't count them, so there's no rush
+  await c.go(T.draws + 10 * MIN);
+  const v = await c.see('Dex'), on = v.slots.find(s => s.slot === slot).event;
+  assert.deepEqual(v.draw.rows.filter(r => r.slot === slot).map(r => r.hosted), [0, 0]);
+  assert.equal(v.mine.hosted, 0);
+  if (on.host.name === 'Luna') assert.deepEqual([on.cohosts, on.djs], [[], ['Dex', 'Ivy', 'Sol']]);
+  else assert.deepEqual(on.djs, ['Dex']);
+  assert.ok(!/hr-|d-dex/.test(JSON.stringify(v)));
+  await c.ev.request(who('Dex'), { slot: `${R.addDays(WEEK, 9)}-0`, type: 'dj', name: 'Mine', ...PLAN, rules: true }); // and no rest after playing
+});
+
+test('a host can add a DJ later, within the same limit', async () => {
+  const c = club(), e = await c.ask('Luna', `${WEEK}-0`, { hours: 1, cohosts: ['Moss'], djs: ['Dex'] });
+  const add = (name, as = 'Luna') => c.ev.addDj(who(as), e.id, name);
+  assert.equal(e.room, 1);
+  await fails(add('Ivy', 'Moss'), 'gone');
+  await fails(add('a b'), 'djs');
+  await fails(add('Nobody'), 'nobody');
+  for (const name of ['Dex', 'Moss', 'Luna']) await fails(add(name), 'self');
+  assert.equal((await add('Ivy')).room, 0);
+  await fails(add('Kit'), 'djs');
+  await c.ev.answer(who('Dex'), e.id, false);                                              // one who can't come leaves room
+  assert.deepEqual((await add('Kit')).invites.map(x => [x.name, x.state]), [['Moss', 'asked'], ['Dex', 'no'], ['Ivy', 'asked'], ['Kit', 'asked']]);
+  assert.deepEqual((await c.out('cohost')).map(o => o.to).sort(), ['dm:d-dex', 'dm:d-ivy', 'dm:d-kit', 'dm:d-moss']);
+});
+
+test('an event booked before DJs had a place of their own still works', async () => {
+  const c = club(), e = await c.ask('Luna', `${WEEK}-0`, { cohosts: ['Moss'] });
+  await c.store.tx(async ops => { const { djs, djsNamed, hours, ...old } = await ops.get('events', e.id); await ops.put('events', old); });
+  await c.ok(e);
+  await c.ev.answer(who('Moss'), e.id, true);
+  await c.go(T.closes); await c.go(T.draws + 10 * MIN);
+  const mine = (await c.see('Luna')).mine.events[0];
+  assert.deepEqual([mine.status, mine.room, mine.invites.map(x => x.name)], ['booked', 4, ['Moss']]);
+  assert.equal((await c.see('Moss')).mine.events[0].role, 'cohost');
+  assert.equal((await c.ev.addDj(who('Luna'), e.id, 'Dex')).room, 3);
+  await c.ev.answer(who('Dex'), e.id, true);
+  await c.go(e.startsAt - 30 * MIN);
+  assert.deepEqual((await c.ev.world()).on.map(o => [o.deck, o.voice]), [[['Luna', 'Dex'], ['Luna', 'Moss']]]);
+});
+
+/* ---------- what the club world reads ---------- */
+
+test('the club opens to the people of an event from an hour before until its end', async () => {
+  const c = club(), e = await c.ask('Luna', `${WEEK}-0`, { type: 'trivia', cohosts: ['Moss'], djs: ['Dex', 'Ivy'] }), names = o => [o.deck, o.voice];
+  for (const n of ['Moss', 'Dex']) await c.ev.answer(who(n), e.id, true);
+  await c.go(T.closes); await c.go(T.draws + 10 * MIN);
+  const world = async () => (await c.ev.world()).on;
+  c.time = e.startsAt - 30 * MIN;
+  assert.deepEqual(await world(), []);                                                    // nobody approved it
+  await c.ok(e);
+  c.time = e.startsAt - 76 * MIN;
+  assert.deepEqual(await world(), []);
+  c.time = e.startsAt - 74 * MIN;                                                          // a little early, so a room that asks once a minute is on time
+  const [on] = await world();
+  assert.deepEqual([on.from, on.startsAt, on.to, on.team], [e.startsAt - HOUR, e.startsAt, e.endsAt, false]);
+  assert.deepEqual(names(on), [['Luna', 'Dex'], ['Luna', 'Moss']]);
+  await c.ev.bot({ action: 'pull', checked: ['d-dex'], held: [{ discord: 'd-dex', why: 'muted', until: null }] });
+  assert.deepEqual(names((await world())[0]), [['Luna'], ['Luna', 'Moss']]);               // a mute counts here too
+  await c.ev.bot({ action: 'pull', checked: ['d-dex'], held: [] });
+  assert.ok(!/hr-|d-|w-/.test(JSON.stringify(await c.ev.world())));
+  c.time = e.endsAt;
+  assert.deepEqual(await world(), []);
+});
+
+test('a stopped event gives the club back at once', async () => {
+  const c = club(), e = await c.ask('Tiny', `${WEEK}-3`);
+  await c.go(T.closes); await c.go(T.draws + 10 * MIN);
+  await c.ok(e);
+  await c.go(e.startsAt + MIN);
+  assert.equal((await c.ev.world()).on.length, 1);
+  await c.ev.bot({ action: 'stop', id: e.id, note: 'n', by: '1' });
+  assert.deepEqual(await c.ev.world(), { now: c.time, on: [] });
+});
+
+test('the cues say whether the club opens by itself', async () => {
+  const c = club(), e = await c.ask('Luna', `${WEEK}-0`);
+  await c.go(T.closes); await c.go(T.draws + 10 * MIN);
+  await c.ok(e);
+  await c.ev.worldSeen();
+  await c.go(e.startsAt - 60 * MIN);                                                       // three and a half days later
+  assert.deepEqual([(await c.out('door'))[0].payload.auto, (await c.out('access'))[0].payload.auto], [false, false]);
+  await c.ev.worldSeen();
+  await c.go(e.endsAt + MIN);
+  assert.equal((await c.out('close'))[0].payload.auto, true);
+});
+
+/* ---------- a major: the team's, with hosts and DJs who applied ---------- */
+
+const putUp = async (c, day = '2026-03-14') => (await c.ev.bot({ action: 'staff', kind: 'major', name: 'Goo Ball', startsAt: R.nyTime(day, 19), hours: 4, about: 'Everyone in green, and three rooms of music.', council: true, by: '900' })).event;
+const apply = (c, name, id, more = {}) => c.ev.apply(who(name), { id, role: 'dj', plan: 'An hour of deep house to open.', rules: true, ...more });
+const pick = (c, id, more = {}) => c.ev.bot({ action: 'entry', id, yes: true, by: '900', ...more });
+
+test('members apply for a major, and the Council picks', async () => {
+  const c = club();
+  await fails(c.ask('Luna', MARCH, { kind: 'major' }), 'kind');                            // nobody proposes one
+  assert.equal((await c.see(null)).major, null);
+  const e = await putUp(c), v = await c.see('Luna');
+  assert.deepEqual((await c.out('open')).map(o => [o.to, o.payload.event.applyUntil]), [['public', e.startsAt - 14 * DAY]]); // the club hears it's open
+  assert.deepEqual([v.major.name, v.major.plan, v.major.applyUntil, v.major.toldBy, v.major.applied], ['Goo Ball', 'Everyone in green, and three rooms of music.', e.startsAt - 14 * DAY, e.startsAt - 7 * DAY, false]);
+  await fails(apply(c, 'Luna', e.id, { role: 'boss' }), 'role');
+  await fails(apply(c, 'Luna', e.id, { plan: 'Music' }), 'plan');
+  await fails(apply(c, 'Luna', e.id, { rules: false }), 'rules');
+  await fails(c.ev.apply({ ...who('Luna'), holder: false }, { id: e.id, role: 'dj', plan: PLAN.plan, rules: true }), 'holder');
+  const mine = await apply(c, 'Luna', e.id);
+  assert.deepEqual([mine.role, mine.entry.role, mine.entry.state, mine.entry.answerBy], ['entry', 'dj', 'asked', e.startsAt - 7 * DAY]);
+  await fails(apply(c, 'Luna', e.id), 'applied');
+  await apply(c, 'Moss', e.id, { role: 'host' });
+  await apply(c, 'Tiny', e.id);
+  assert.deepEqual((await c.ev.bot({ action: 'pull' })).events.find(x => x.id === e.id).entries.map(a => a.name), ['Luna', 'Moss', 'Tiny']);
+  const cues = await c.out('entry'), id = name => cues.find(o => o.payload.entry.name === name).payload.entry.id;
+  assert.deepEqual([cues.length, cues[0].to, cues[0].payload.entry.plan], [3, 'mods', 'An hour of deep house to open.']);
+  assert.ok(!/Luna|Moss|Tiny/.test(JSON.stringify((await c.see(null)).major)));            // who applied is their own business
+  await fails(pick(c, id('Luna'), { by: 'd-luna' }), 'inside');
+  await fails(pick(c, id('Tiny'), { yes: false }), 'note');
+  await pick(c, id('Luna')); await pick(c, id('Moss')); await pick(c, id('Tiny'), { yes: false, note: 'We have enough DJs this time.' });
+  await fails(pick(c, id('Luna')), 'answered');
+  assert.deepEqual((await c.out('entryanswer')).map(o => [o.to, o.payload.entry.state]).sort(), [['dm:d-luna', 'yes'], ['dm:d-moss', 'yes'], ['dm:d-tiny', 'no']]);
+  const on = (await c.see('Tiny')).ahead[0], no = (await c.see('Tiny')).mine.events[0];
+  assert.deepEqual([on.host, on.cohosts, on.djs], [null, ['Moss'], ['Luna']]);
+  assert.deepEqual([no.entry.state, no.entry.answer], ['no', 'We have enough DJs this time.']);
+  // On the night the club opens to them, and it was never their event to rest from.
+  c.time = e.startsAt - 30 * MIN;
+  assert.deepEqual((await c.ev.world()).on.map(o => [o.deck, o.voice, o.team]), [[['Luna'], ['Moss'], true]]);
+  await c.go(c.time);
+  assert.deepEqual((await c.out('access')).map(o => [o.to, o.payload.role]).sort(), [['dm:d-luna', 'dj'], ['dm:d-moss', 'cohost']]);
+  await c.go(e.endsAt + MIN);
+  assert.equal((await c.see('Luna', null)).mine.hosted, 0);
+});
+
+test('applications close two weeks before a major, and nobody waits past it', async () => {
+  const c = club(), e = await putUp(c);
+  await apply(c, 'Luna', e.id);
+  const due = async () => (await c.out('entriesdue')).map(o => [o.payload.late, o.payload.entries.length]);
+  await c.go(e.startsAt - 14 * DAY - MIN);
+  assert.deepEqual(await due(), []);
+  await apply(c, 'Moss', e.id);
+  await c.go(e.startsAt - 14 * DAY);
+  await fails(apply(c, 'Tiny', e.id), 'closed');
+  assert.deepEqual(await due(), [[false, 2]]);
+  await c.ev.withdraw(who('Moss'), e.id);
+  assert.equal((await c.out('entryout'))[0].payload.entry.name, 'Moss');
+  await fails(c.ev.withdraw(who('Moss'), e.id), 'gone');
+  await c.go(e.startsAt - 7 * DAY);
+  assert.deepEqual(await due(), [[false, 2], [true, 1]]);
+  await c.go(e.startsAt - 2 * DAY);
+  const [dm] = await c.out('entryanswer');
+  assert.deepEqual([dm.to, dm.payload.entry.state, dm.payload.entry.late], ['dm:d-luna', 'no', true]);
+  await c.go(e.startsAt - 2 * DAY + MIN);
+  assert.equal((await c.out('entryanswer')).length, 1);
+});
+
+test('when a major comes off the calendar, everyone who applied hears', async () => {
+  const c = club(), e = await putUp(c);
+  await apply(c, 'Luna', e.id); await apply(c, 'Moss', e.id);
+  await pick(c, (await c.out('entry')).find(o => o.payload.entry.name === 'Luna').payload.entry.id);
+  await c.ev.bot({ action: 'unstaff', id: e.id, note: 'A new date soon.', by: '900' });
+  assert.deepEqual((await c.out('removed')).map(o => o.to).sort(), ['dm:d-luna', 'dm:d-moss']);
+});
+
+test('a Club Night is posted three days ahead, by itself', async () => {
+  const c = club(), e = await propose(c, 'Luna');
+  await council(c, e.id);
+  await c.go(e.startsAt - 14 * DAY + MIN);
+  assert.equal((await c.out('announce14')).length, 1);
+  await c.go(e.startsAt - 3 * DAY - MIN);
+  assert.equal((await c.out('ahead')).length, 0);
+  await c.go(e.startsAt - 3 * DAY);
+  assert.deepEqual((await c.out('ahead')).map(o => o.to), ['public']);
+});
+
+/* ---------- a Club Night, proposed by a member ---------- */
 
 const MARCH = '2026-03-14-3';     // 60 days ahead of the club's first hour, and a Saturday
 const propose = (c, name, more = {}) => c.ask(name, MARCH, { kind: 'club', ...more });
@@ -678,16 +889,13 @@ test('a member can propose a Club Night: nothing is booked until the Council say
 test('a proposal needs time for the Council, and one at a time', async () => {
   const c = club(), today = '2026-01-12';
   await fails(c.ask('Luna', `${R.addDays(today, 6)}-3`, { kind: 'club' }), 'far');
-  await fails(c.ask('Luna', `${R.addDays(today, 27)}-3`, { kind: 'major' }), 'far');
-  for (const kind of ['club', 'major']) await fails(c.ask('Luna', `${R.addDays(today, 181)}-3`, { kind }), 'far');
-  assert.deepEqual((await c.see(null)).big.from, { club: R.addDays(today, 7), major: R.addDays(today, 28) });
-  const major = await c.ask('Tiny', `${R.addDays(today, 28)}-3`, { kind: 'major' });
-  assert.deepEqual([major.status, major.answerBy], ['proposed', c.time + 14 * DAY]);
+  await fails(c.ask('Luna', `${R.addDays(today, 181)}-3`, { kind: 'club' }), 'far');
+  assert.equal((await c.see(null)).big.from, R.addDays(today, 7));
   await fails(c.ask('Luna', MARCH, { kind: 'show' }), 'kind');
   await fails(c.ask('Luna', MARCH, { kind: 'toString' }), 'kind');
   await fails(c.ev.request({ ...who('Luna'), holder: false }, { slot: MARCH, kind: 'club', type: 'dj', name: 'Big', ...PLAN, rules: true }), 'holder');
   assert.equal((await c.ask('Luna', `${R.addDays(today, 7)}-3`, { kind: 'club' })).status, 'proposed');
-  await fails(propose(c, 'Luna', { kind: 'major' }), 'proposed');
+  await fails(propose(c, 'Luna'), 'proposed');
   await fails(c.ask('Luna', `${R.addDays(today, 7)}-3`), 'proposed');                     // not twice for one time
   assert.equal((await c.ask('Luna', `${WEEK}-0`)).status, 'asked');                      // their own event is another matter
 });
@@ -701,12 +909,11 @@ test('four Club Nights a month and one major a quarter, whoever they come from',
   await fails(council(c, over.id), 'full');
   await fails(date('club', '2026-03-31'), 'full');
   await fails(c.ask('Moss', '2026-03-29-1', { kind: 'club' }), 'full');
-  assert.deepEqual((await c.see(null)).big.full, { club: ['2026-03'], major: [] });
+  assert.deepEqual((await c.see(null)).big.full, ['2026-03']);
   assert.equal((await c.ask('Moss', '2026-04-01-1', { kind: 'club' })).status, 'proposed'); // a new month
   await date('major', '2026-05-30');
-  assert.deepEqual((await c.see(null)).big.full.major, ['2026-04', '2026-05', '2026-06']);
-  await fails(c.ask('Grub', '2026-06-29-1', { kind: 'major' }), 'full');
-  assert.equal((await c.ask('Grub', '2026-07-01-1', { kind: 'major' })).status, 'proposed');
+  await fails(date('major', '2026-06-29'), 'full');
+  await date('major', '2026-07-01');
 });
 
 test('the Council can say no, and the host reads why', async () => {
@@ -734,26 +941,25 @@ test('moderators can ask for more, but only the Council approves', async () => {
 });
 
 test('the Council\'s time: a reminder halfway, another when it\'s over, and the proposal stays open until its date is near', async () => {
-  for (const [kind, half, all, last] of [['club', 1, 2, 3], ['major', 7, 14, 7]]) {
-    const c = club(), e = await propose(c, 'Luna', { kind }), sent = c.time;
-    const due = async () => (await c.out('councildue')).map(o => o.payload.late);
-    await c.go(sent + half * DAY - MIN);
-    assert.deepEqual(await due(), []);
-    await c.go(sent + half * DAY);
-    await c.go(sent + half * DAY + HOUR);
-    assert.deepEqual(await due(), [false]);
-    await c.go(sent + all * DAY + MIN);
-    await c.go(sent + (all + 5) * DAY);
-    assert.deepEqual(await due(), [false, true]);
-    assert.equal((await c.see('Luna')).mine.events[0].status, 'proposed');                 // late, and still open
-    await c.go(e.startsAt - last * DAY - MIN);
-    assert.deepEqual([(await c.out('council')).length, (await c.see('Luna')).mine.events[0].status], [0, 'proposed']);
-    await c.go(e.startsAt - last * DAY + MIN);
-    const [dm] = await c.out('council');
-    assert.deepEqual([dm.payload.yes, dm.payload.event.reason], [false, 'time']);
-    assert.equal((await c.out('cancelled'))[0].payload.event.status, 'refused');
-    assert.equal((await c.see('Luna')).mine.events[0].reason, 'time');
-  }
+  const half = 1, all = 2, last = 3;
+  const c = club(), e = await propose(c, 'Luna'), sent = c.time;
+  const due = async () => (await c.out('councildue')).map(o => o.payload.late);
+  await c.go(sent + half * DAY - MIN);
+  assert.deepEqual(await due(), []);
+  await c.go(sent + half * DAY);
+  await c.go(sent + half * DAY + HOUR);
+  assert.deepEqual(await due(), [false]);
+  await c.go(sent + all * DAY + MIN);
+  await c.go(sent + (all + 5) * DAY);
+  assert.deepEqual(await due(), [false, true]);
+  assert.equal((await c.see('Luna')).mine.events[0].status, 'proposed');                 // late, and still open
+  await c.go(e.startsAt - last * DAY - MIN);
+  assert.deepEqual([(await c.out('council')).length, (await c.see('Luna')).mine.events[0].status], [0, 'proposed']);
+  await c.go(e.startsAt - last * DAY + MIN);
+  const [dm] = await c.out('council');
+  assert.deepEqual([dm.payload.yes, dm.payload.event.reason], [false, 'time']);
+  assert.equal((await c.out('cancelled'))[0].payload.event.status, 'refused');
+  assert.equal((await c.see('Luna')).mine.events[0].reason, 'time');
 });
 
 test('a question back to the host stops the Council\'s clock', async () => {

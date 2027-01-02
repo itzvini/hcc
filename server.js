@@ -10713,11 +10713,16 @@ async function handleFeedbackApi(request, response) {
 //                                other weeks people can act on come with it, in `more`.
 //                                Signed in: your own requests, invitations and standing too.
 //   POST /details { id, plan, explicit }   the host answers a moderator who asked for more.
-//   POST /request { kind, slot, type, name, cohosts, plan, explicit, rules }
-//                                kind: 'community' (left out means that), or 'club' or 'major' to
-//                                propose one to the Council.
-//   POST /withdraw { id }        takes a request out of the draw, or cancels a booking.
-//   POST /cohost { id, yes }     a co-host's answer.
+//   GET  /club                   for the club world itself, which asks once a minute: who has the deck
+//                                and the voice now. Public names only.
+//   POST /request { kind, slot, type, name, hours, cohosts, djs, plan, explicit, rules }
+//                                kind: 'community' (left out means that), or 'club' to propose a
+//                                Club Night to the Council.
+//   POST /apply { id, role, plan, rules }   to take part in a major, as 'host' or 'dj'.
+//   POST /dj { id, name }        the host adds one more DJ.
+//   POST /withdraw { id }        takes a request out of the draw, cancels a booking, or takes back
+//                                an application.
+//   POST /cohost { id, yes }     a co-host's or a DJ's answer.
 //   POST /bot { action, … }      the Discord bot only, signed (see eventsBotCall).
 // PRIVACY: Highrise ids, Discord ids and wallets stay here. Names of hosts are public, as
 // the form says. Who was turned down is told only to them.
@@ -10748,9 +10753,18 @@ async function eventPerson(session, sid) {
   };
 }
 
+// What the club world reads, kept for 15 seconds: every open room asks for it.
+const clubNow = { at: 0, body: null };
+
 async function handleEventsApi(request, response, url) {
   const { pathname } = url;
   if (pathname === '/api/events/bot' && request.method === 'POST') { await eventsBotCall(request, response); return; }
+  if (pathname === '/api/events/club' && request.method === 'GET') {
+    if (!clubNow.at || Date.now() - clubNow.at > 15000) Object.assign(clubNow, { at: Date.now(), body: events.world() });
+    try { sendJson(response, 200, await clubNow.body); } catch (err) { clubNow.at = 0; throw err; }
+    if (url.searchParams.get('from') === 'world') events.worldSeen().catch(err => console.error('[events] world:', err.message));
+    return;
+  }
 
   const sid = auth.parseCookies(request)[auth.SESSION_COOKIE];
   const session = await db.getSession(sid);
@@ -10767,7 +10781,7 @@ async function handleEventsApi(request, response, url) {
     return;
   }
 
-  const does = { '/api/events/request': 'request', '/api/events/withdraw': 'withdraw', '/api/events/cohost': 'answer', '/api/events/details': 'details' }[pathname];
+  const does = { '/api/events/request': 'request', '/api/events/withdraw': 'withdraw', '/api/events/cohost': 'answer', '/api/events/details': 'details', '/api/events/apply': 'apply', '/api/events/dj': 'dj' }[pathname];
   if (!does) { sendJson(response, 404, { error: 'Not found' }); return; }
   if (request.method !== 'POST') { sendJson(response, 405, { error: 'Method not allowed.' }); return; }
   if (!session) { sendJson(response, 401, { error: 'Sign in first.', code: 'signin' }); return; }
@@ -10781,6 +10795,8 @@ async function handleEventsApi(request, response, url) {
     const result = does === 'request' ? await events.request(person, body)
       : does === 'withdraw' ? await events.withdraw(person, body?.id)
         : does === 'details' ? await events.details(person, body?.id, body)
+        : does === 'apply' ? await events.apply(person, body)
+        : does === 'dj' ? await events.addDj(person, body?.id, body?.name)
         : await events.answer(person, body?.id, body?.yes === true);
     sendJson(response, 200, { ok: true, result });
   } catch (err) {

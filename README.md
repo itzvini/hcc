@@ -1646,25 +1646,42 @@ turns it down by naming a host rule. This never changes who gets a slot: a reque
 keeps its place, in the draw too. Until it's approved everyone else sees its type and host, never
 its name or plan. Nobody answers a request they're in, or one for a time they asked for.
 
+**Who does what**: one host (the deck and the voice), up to two co-hosts (the voice) and up to two
+DJs for each hour (the deck). Each one named says yes on the site first. Co-hosting counts as hosting;
+playing doesn't. The team is the manager and the Discord moderators: nobody promises a moderator inside
+the club, so problems go to a Discord ticket.
+
 **Club Nights and majors** are the ones with Creature Coins for giveaways, so the Creature Club
-Council approves each one. There are at most four Club Nights a month and one major a quarter
-(`STAFF_KINDS` in [lib/events.js](lib/events.js)). A member proposes one in the same form, with a
+Council has a say in each. There are at most four Club Nights a month and one major a quarter
+(`STAFF_KINDS` in [lib/events.js](lib/events.js)).
+
+**A Club Night** is a member's. They propose it in the same form, with a
 month to pick from, one proposal at a time. It holds no slot and enters no draw, and nobody else
 sees it. If someone asks for its time first, it closes and its host hears at once. Moderators can ask for more, and the manager passes on
 the Council's answer: a yes puts the date up, a no comes with a reason the host reads.
 
-| | Club Night | Major |
-| --- | --- | --- |
-| Notice, whoever runs it | 1 week | 4 weeks |
-| Furthest ahead | 6 months | 6 months |
-| The Council answers in | 1 to 2 days | 1 to 2 weeks |
-| With no answer, closes before its date by | 3 days | 7 days |
+It takes a week's notice and six months at most, the Council answers in one to two days, and with no
+answer it closes three days before its date.
 
 The moderators get a reminder halfway through the Council's time and another when it's over. A
 question back to the host stops that clock until they answer. Once it's on, it counts as the host's event for the
 5 days and the 60. If the host doesn't show up the team runs it, so a no-show closes nothing.
 The team's own dates skip the form, but need the same notice and can't go up without saying the
-Council approved them.
+Council approved them. Three days before a Club Night or a major the bot tells everyone.
+
+**A major** is the team's: `/events-mod team-date` puts up its date and what it's about, at least four weeks
+ahead, and the bot tells everyone. Members apply on the page as a host or a DJ and say what they'd do, until
+two weeks before. Nobody else sees who applied. The Council reads them together, so being early wins nothing,
+and everyone hears back a week before. What's still unanswered two days before closes by itself. Taking part
+doesn't count as hosting.
+
+**Points** decide whether someone can host: 1 is a note, 2 is 30 days off, 3 is 90. Each goes away after 60
+days (`POINT_DAYS`), but at four or more they stay until the manager takes them off.
+
+**The club world** asks `GET /api/events/club` once a minute and opens itself: from an hour before an event
+until it ends, only its people have the deck and the voice. Outside that the world goes by its own list of DJs,
+which grows with whoever plays at an event. Until the world has asked in the last three days, the bot tells the
+moderators to add people by hand.
 
 **Fair by rule**: one event a person in 5 days, co-hosts included. A request counts as its
 most active person, so a group can't take turns. Someone with two requests in one week has the
@@ -1681,14 +1698,15 @@ dates never take a slot someone asked for. Every refusal and point names a rule.
   `/events/guide` (each kind of event side by side: what it is, how it works, its limits) and
   `/events/rules`. One event, the draw and the week's dates open in a sheet over them. The
   guide's numbers are words in the locales, so changing a limit in the rules means changing
-  `ev.gd.*`, `ev.kd.*`, `ev.mo.far.*` and `ev.f.then.*` too. Answers
+  `ev.gd.*`, `ev.kd.*`, `ev.ro.*`, `ev.ni.*`, `ev.mo.far.*` and `ev.f.then.*` too. Answers
   typed so far stay in the browser tab through a sign-in or a reload. Times show in the
   reader's own clock.
 - **Settings**: `EVENTS_OPENS`, the moment requests start (an ISO time). Without it the page
   says "soon" and takes nothing. `EVENTS_BOT_SECRET` signs the bot's calls; without it the
   bot's address answers 503.
 - **API**: `GET /api/events?week=` (that week, and in `more` every other one people can act on), `POST /api/events/request`, `/details` (the
-  host's answer when a moderator asked for more), `/withdraw` and `/cohost`.
+  host's answer when a moderator asked for more), `/withdraw`, `/cohost` (a co-host's or a DJ's yes or no), `/dj` (the host adds one) and
+  `/apply` (for a major).
   A refusal comes back as a `code`, and the page has the words (`ev.err.*`, `ev.x.*`).
 - **The Discord bot** sends every message and holds nothing. Once a minute it calls
   `POST /api/events/bot` with `{ action: 'pull' }`: it says who is muted or banned, gets what
