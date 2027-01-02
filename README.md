@@ -1675,7 +1675,7 @@ two weeks before. Nobody else sees who applied. The Council reads them together,
 and everyone hears back a week before. What's still unanswered two days before closes by itself. Taking part
 doesn't count as hosting.
 
-**Points** decide whether someone can host: 1 is a note, 2 is 30 days off, 3 is 90. Each goes away after 60
+**Points** decide whether someone can host: 1 is a note, 2 is 30 days off, 3 is 60. Each goes away after 60
 days (`POINT_DAYS`), but at four or more they stay until the manager takes them off.
 
 **The club world** asks `GET /api/events/club` once a minute and opens itself: from an hour before an event

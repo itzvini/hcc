@@ -3106,7 +3106,7 @@
   "ev.d.dj": "DJ",
   "ev.st.stopped": "L'équipe a arrêté cet événement.",
   "ev.pt.p": "Les points d'hôte ne décident que d'une chose : si tu peux organiser. Chacun disparaît après 60 jours. Tu as 24 heures pour faire appel sur Discord, et un autre modérateur répond.",
-  "ev.pt.3": "90 jours sans organiser, même si les points partent avant.",
+  "ev.pt.3": "60 jours sans organiser, même si les points partent avant.",
   "ev.pt.4": "Plus d'événements. Ceux-là ne partent jamais seuls : seul Vini peut les retirer.",
   "ev.b.points.open": "Tes points d'hôte t'empêchent d'organiser tant que Vini ne les a pas retirés.",
   "ev.m.hosted": "Organisés ces 60 derniers jours ou réservés : {n}",

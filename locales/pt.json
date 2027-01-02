@@ -3106,7 +3106,7 @@
   "ev.d.dj": "DJs",
   "ev.st.stopped": "A equipe parou este evento.",
   "ev.pt.p": "Pontos de host só decidem se você pode organizar. Cada um some depois de 60 dias. Você tem 24 horas para recorrer no Discord, e outro mod responde.",
-  "ev.pt.3": "90 dias sem organizar, mesmo que os pontos sumam antes.",
+  "ev.pt.3": "60 dias sem organizar, mesmo que os pontos sumam antes.",
   "ev.pt.4": "Não organiza mais. Estes nunca somem sozinhos: só o Vini pode tirar.",
   "ev.b.points.open": "Seus pontos de host impedem você de organizar até o Vini tirar.",
   "ev.m.hosted": "Organizados nos últimos 60 dias ou marcados: {n}",

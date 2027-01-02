@@ -3209,7 +3209,7 @@
   "ev.d.dj": "DJs",
   "ev.st.stopped": "The team stopped this event.",
   "ev.pt.p": "Hosting points only decide whether you can host. Each one goes away after 60 days. You get 24 hours to appeal on Discord, and a different moderator answers.",
-  "ev.pt.3": "90 days without hosting, even if the points go away first.",
+  "ev.pt.3": "60 days without hosting, even if the points go away first.",
   "ev.pt.4": "No more hosting. These never go away by themselves: only Vini can take them off.",
   "ev.b.points.open": "Your hosting points keep you from hosting until Vini takes them off.",
   "ev.m.hosted": "Hosted in the last 60 days, or booked: {n}",

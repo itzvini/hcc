@@ -3106,7 +3106,7 @@
   "ev.d.dj": "DJs",
   "ev.st.stopped": "Das Team hat dieses Event beendet.",
   "ev.pt.p": "Host-Punkte entscheiden nur, ob du hosten darfst. Jeder verfällt nach 60 Tagen. Du hast 24 Stunden für einen Einspruch auf Discord, und ein anderer Mod antwortet.",
-  "ev.pt.3": "90 Tage ohne Hosten, auch wenn die Punkte vorher verfallen.",
+  "ev.pt.3": "60 Tage ohne Hosten, auch wenn die Punkte vorher verfallen.",
   "ev.pt.4": "Kein Hosten mehr. Diese verfallen nie von selbst: Nur Vini kann sie löschen.",
   "ev.b.points.open": "Wegen deiner Host-Punkte kannst du nicht hosten, bis Vini sie löscht.",
   "ev.m.hosted": "In den letzten 60 Tagen gehostet oder gebucht: {n}",

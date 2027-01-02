@@ -3106,7 +3106,7 @@
   "ev.d.dj": "DJs",
   "ev.st.stopped": "El equipo detuvo este evento.",
   "ev.pt.p": "Los puntos de anfitrión solo deciden si puedes organizar. Cada uno desaparece a los 60 días. Tienes 24 horas para apelar en Discord, y responde otro moderador.",
-  "ev.pt.3": "90 días sin organizar, aunque los puntos desaparezcan antes.",
+  "ev.pt.3": "60 días sin organizar, aunque los puntos desaparezcan antes.",
   "ev.pt.4": "No organizas más. Estos nunca desaparecen solos: solo Vini puede quitarlos.",
   "ev.b.points.open": "Tus puntos de anfitrión no te dejan organizar hasta que Vini los quite.",
   "ev.m.hosted": "Organizados en los últimos 60 días o reservados: {n}",

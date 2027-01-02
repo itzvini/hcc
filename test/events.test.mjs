@@ -415,13 +415,13 @@ test('cancelling is free a day ahead and costs a point after', async () => {
   assert.equal(m.block, null); // one point is a note, not a block
 });
 
-test('points: 1 is a note, 2 is 30 days, 3 is 90, 4 is until a review', () => {
+test('points: 1 is a note, 2 is 30 days, 3 is 60, 4 is until a review', () => {
   const p = (points, day, state = 'open') => ({ points, at: day * DAY, state });
   const on = (list, day) => { const s = R.standing(list, day * DAY); return [s.blocked, s.until && s.until / DAY]; };
   assert.deepEqual(on([p(1, 0)], 2), [false, null]);
   assert.deepEqual(on([p(2, 0)], 2), [true, 31]);
   assert.deepEqual(on([p(2, 0)], 31), [false, null]);
-  assert.deepEqual(on([p(1, 0), p(2, 50)], 100), [true, 141]); // the first running out on day 60 doesn't shorten it
+  assert.deepEqual(on([p(1, 0), p(2, 50)], 100), [true, 111]); // the first running out on day 60 doesn't shorten it
   assert.deepEqual(on([p(1, 0), p(1, 65)], 67), [false, null]); // the first is gone by then
   assert.deepEqual([59, 60].map(d => R.standing([p(1, 0)], d * DAY).points), [1, 0]);
   // Four don't run out, whichever points they came from. One that was gone before doesn't come back.

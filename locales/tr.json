@@ -3106,7 +3106,7 @@
   "ev.d.dj": "DJ'ler",
   "ev.st.stopped": "Ekip bu etkinliği durdurdu.",
   "ev.pt.p": "Ev sahibi puanları yalnızca düzenleyip düzenleyemeyeceğini belirler. Her biri 60 gün sonra silinir. Discord'da itiraz için 24 saatin var, başka bir moderatör yanıtlar.",
-  "ev.pt.3": "90 gün düzenleme yok, puanlar önce silinse bile.",
+  "ev.pt.3": "60 gün düzenleme yok, puanlar önce silinse bile.",
   "ev.pt.4": "Artık düzenleme yok. Bunlar kendiliğinden silinmez: yalnızca Vini kaldırabilir.",
   "ev.b.points.open": "Ev sahibi puanların yüzünden Vini kaldırana kadar düzenleyemezsin.",
   "ev.m.hosted": "Son 60 günde düzenlediğin ya da ayırttığın: {n}",
